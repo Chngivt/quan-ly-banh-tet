@@ -57,29 +57,20 @@ fn today_str() -> String {
 }
 
 #[cfg(target_arch = "wasm32")]
-fn sync_order_to_sheet(url: &str, order: &Order, shop_name: &str) -> Result<(), String> {
-    storage::push_order_to_google_sheet(url, order, shop_name)
-}
-#[cfg(not(target_arch = "wasm32"))]
-fn sync_order_to_sheet(_url: &str, _order: &Order, _shop_name: &str) -> Result<(), String> {
-    Ok(())
-}
-
-#[cfg(target_arch = "wasm32")]
-fn test_sheet_ping(url: &str, shop_name: &str) -> Result<(), String> {
-    storage::ping_google_sheet(url, shop_name)
-}
-#[cfg(not(target_arch = "wasm32"))]
-fn test_sheet_ping(_url: &str, _shop_name: &str) -> Result<(), String> {
-    Ok(())
-}
-
-#[cfg(target_arch = "wasm32")]
 fn download_json(filename: &str, content: &str) -> Result<(), String> {
     storage::trigger_json_download(filename, content)
 }
 #[cfg(not(target_arch = "wasm32"))]
 fn download_json(_filename: &str, _content: &str) -> Result<(), String> {
+    Ok(())
+}
+
+#[cfg(target_arch = "wasm32")]
+fn download_excel(filename: &str, content: &str) -> Result<(), String> {
+    storage::trigger_excel_download(filename, content)
+}
+#[cfg(not(target_arch = "wasm32"))]
+fn download_excel(_filename: &str, _content: &str) -> Result<(), String> {
     Ok(())
 }
 
@@ -187,15 +178,6 @@ fn icon_check() -> Html {
     }
 }
 
-fn icon_cloud() -> Html {
-    html! {
-        <svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2">
-            <path d="M17.5 19H9a5 5 0 0 1-.8-9.9A6 6 0 0 1 19.5 11a4 4 0 0 1-2 8Z" />
-            <path d="M12 12v6m0-6-2.5 2.5M12 12l2.5 2.5" />
-        </svg>
-    }
-}
-
 fn icon_x() -> Html {
     html! {
         <svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2.2">
@@ -203,31 +185,6 @@ fn icon_x() -> Html {
         </svg>
     }
 }
-
-const APPS_SCRIPT_SNIPPET: &str = r#"function appendOrderPayload(raw) {
-  var sheet = SpreadsheetApp.getActiveSpreadsheet().getActiveSheet();
-  if (sheet.getLastRow() === 0) {
-    sheet.appendRow(["Mã đơn","Ngày lên đơn","Ngày trả đơn","Giờ trả đơn","Thời gian tạo","Tên khách hàng","SĐT","Danh sách món","Giảm giá","Tổng tiền","Trạng thái","Ghi chú","Cửa hàng"]);
-    sheet.getRange(1,1,1,13).setFontWeight("bold");
-  }
-  var data = JSON.parse(raw || "{}");
-  if (!data || (!data.code && !data.customer_name && !data.items_text)) { return; }
-  sheet.appendRow([
-    data.code || "", data.order_date || "", data.delivery_date || "", data.delivery_time || "",
-    data.created_at || "", data.customer_name || "", data.customer_phone || "",
-    data.items_text || "", data.discount || 0, data.total || 0,
-    data.status || "", data.note || "", data.shop_name || ""
-  ]);
-}
-function doPost(e) {
-  var raw = (e && e.postData && e.postData.contents) ? e.postData.contents : ((e && e.parameter && e.parameter.payload) || "{}");
-  appendOrderPayload(raw);
-  return ContentService.createTextOutput(JSON.stringify({ok: true})).setMimeType(ContentService.MimeType.JSON);
-}
-function doGet(e) {
-  if (e && e.parameter && e.parameter.payload) { appendOrderPayload(e.parameter.payload); }
-  return ContentService.createTextOutput(JSON.stringify({ok: true})).setMimeType(ContentService.MimeType.JSON);
-}"#;
 
 #[function_component(App)]
 fn app() -> Html {
@@ -270,7 +227,6 @@ fn app() -> Html {
     let set_phone = use_state(|| data.settings.phone.clone());
     let set_address = use_state(|| data.settings.address.clone());
     let set_footer = use_state(|| data.settings.footer_note.clone());
-    let set_sheet_url = use_state(|| data.settings.google_sheet_webhook_url.clone());
 
     let set_msg = {
         let banner = banner.clone();
@@ -387,8 +343,6 @@ fn app() -> Html {
                 (*delivery_time_input).clone(),
             ) {
                 Ok(order) => {
-                    let sheet_url = next_data.settings.google_sheet_webhook_url.clone();
-                    let shop_name = next_data.settings.shop_name.clone();
                     update_and_save(next_data);
                     cart.set(vec![]);
                     customer_name.set(String::new());
@@ -396,15 +350,7 @@ fn app() -> Html {
                     discount_input.set("0".to_string());
                     order_note.set(String::new());
                     receipt_order.set(Some(order.clone()));
-
-                    if !sheet_url.trim().is_empty() {
-                        match sync_order_to_sheet(&sheet_url, &order, &shop_name) {
-                            Ok(()) => set_msg(false, format!("Đã tạo đơn {} và tự động đẩy về Google Sheet!", order.code)),
-                            Err(err) => set_msg(true, format!("Đã tạo đơn {}, nhưng gửi Sheet lỗi: {}", order.code, err)),
-                        }
-                    } else {
-                        set_msg(false, format!("Đã tạo đơn {} thành công! (Chưa gắn link Google Sheet ở mục Cài đặt)", order.code));
-                    }
+                    set_msg(false, format!("Đã tạo đơn {} thành công!", order.code));
                 }
                 Err(err) => set_msg(true, err),
             }
@@ -479,7 +425,6 @@ fn app() -> Html {
         let set_phone = set_phone.clone();
         let set_address = set_address.clone();
         let set_footer = set_footer.clone();
-        let set_sheet_url = set_sheet_url.clone();
         let update_and_save = update_and_save.clone();
         let set_msg = set_msg.clone();
 
@@ -500,31 +445,25 @@ fn app() -> Html {
                 phone: set_phone.trim().to_string(),
                 address: set_address.trim().to_string(),
                 footer_note: set_footer.trim().to_string(),
-                google_sheet_webhook_url: set_sheet_url.trim().to_string(),
             };
             update_and_save(next_data);
-            set_msg(false, "Đã lưu cài đặt cửa hàng & kết nối Google Sheet!".to_string());
+            set_msg(false, "Đã lưu cài đặt cửa hàng!".to_string());
         })
     };
 
-    let on_test_sheet = {
+    let on_export_excel = {
         let data = data.clone();
-        let set_sheet_url = set_sheet_url.clone();
-        let update_and_save = update_and_save.clone();
         let set_msg = set_msg.clone();
         Callback::from(move |_| {
-            let url = set_sheet_url.trim().to_string();
-            if url.is_empty() {
-                set_msg(true, "Hãy dán Google Apps Script Web App URL vào ô trước khi kiểm tra.".to_string());
+            if data.orders.is_empty() {
+                set_msg(true, "Chưa có đơn hàng nào để xuất file Excel.".to_string());
                 return;
             }
-            let mut next_data = (*data).clone();
-            next_data.settings.google_sheet_webhook_url = url.clone();
-            let shop_name = next_data.settings.shop_name.clone();
-            update_and_save(next_data);
-            match test_sheet_ping(&url, &shop_name) {
-                Ok(()) => set_msg(false, "Đã lưu link và gửi dòng kiểm tra TEST-KET-NOI sang Google Sheet!".to_string()),
-                Err(err) => set_msg(true, err),
+            let excel_html = data.export_orders_excel_html();
+            if let Err(err) = download_excel("danh-sach-don-banh-tet.xls", &excel_html) {
+                set_msg(true, err);
+            } else {
+                set_msg(false, "Đã xuất file Excel (.xls) danh sách đơn hàng!".to_string());
             }
         })
     };
@@ -543,6 +482,7 @@ fn app() -> Html {
             Err(_) => set_msg(true, "Không thể xuất JSON.".to_string()),
         })
     };
+
     let on_import_json = {
         let update_and_save = update_and_save.clone();
         let set_shop_name = set_shop_name.clone();
@@ -550,7 +490,6 @@ fn app() -> Html {
         let set_phone = set_phone.clone();
         let set_address = set_address.clone();
         let set_footer = set_footer.clone();
-        let set_sheet_url = set_sheet_url.clone();
         let set_msg = set_msg.clone();
 
         Callback::from(move |e: Event| {
@@ -569,7 +508,6 @@ fn app() -> Html {
             let set_phone = set_phone.clone();
             let set_address = set_address.clone();
             let set_footer = set_footer.clone();
-            let set_sheet_url = set_sheet_url.clone();
             let set_msg = set_msg.clone();
 
             let onload = wasm_bindgen::closure::Closure::wrap(Box::new(move |_: ProgressEvent| {
@@ -582,7 +520,6 @@ fn app() -> Html {
                                 set_phone.set(parsed.settings.phone.clone());
                                 set_address.set(parsed.settings.address.clone());
                                 set_footer.set(parsed.settings.footer_note.clone());
-                                set_sheet_url.set(parsed.settings.google_sheet_webhook_url.clone());
                                 update_and_save(parsed);
                                 set_msg(false, "Đã khôi phục dữ liệu từ file JSON!".to_string());
                             }
@@ -607,7 +544,6 @@ fn app() -> Html {
         let set_phone = set_phone.clone();
         let set_address = set_address.clone();
         let set_footer = set_footer.clone();
-        let set_sheet_url = set_sheet_url.clone();
         let set_msg = set_msg.clone();
         Callback::from(move |_| {
             let seeded = AppData::default_seeded();
@@ -616,7 +552,6 @@ fn app() -> Html {
             set_phone.set(seeded.settings.phone.clone());
             set_address.set(seeded.settings.address.clone());
             set_footer.set(seeded.settings.footer_note.clone());
-            set_sheet_url.set(seeded.settings.google_sheet_webhook_url.clone());
             update_and_save(seeded);
             cart.set(vec![]);
             set_msg(false, "Đã khôi phục dữ liệu mẫu ban đầu.".to_string());
@@ -645,14 +580,12 @@ fn app() -> Html {
     let low_stock = data.low_stock_products(5);
     let top_products = data.top_selling_products();
     let header_subtitle = match *active_tab {
-        Tab::Home => "Đơn khách: Lên đơn nhanh, hẹn ngày giờ trả đơn & tự động lưu Google Sheet",
-        Tab::OrderList => "Danh sách đơn khách hàng đã đặt, hẹn ngày trả đơn & đồng bộ Sheet",
+        Tab::Home => "Đơn khách: Lên đơn nhanh, hẹn ngày giờ trả đơn & in hóa đơn",
+        Tab::OrderList => "Danh sách đơn khách hàng đã đặt, hẹn ngày trả đơn & xuất file Excel",
         Tab::EditMenu => "Thêm món ăn mới, bỏ món hoặc chỉnh sửa giá bán và tồn kho",
         Tab::Reports => "Thống kê doanh thu và mặt hàng bán chạy nhất",
-        Tab::Settings => "Thiết lập cửa hàng, kết nối Google Sheet và sao lưu dữ liệu",
+        Tab::Settings => "Thiết lập cửa hàng, xuất file Excel và sao lưu dữ liệu",
     };
-
-    let sheet_connected = !data.settings.google_sheet_webhook_url.trim().is_empty();
 
     html! {
         <div class="admin-layout">
@@ -709,7 +642,7 @@ fn app() -> Html {
                     <div class="user-avatar">{"QT"}</div>
                     <div class="user-meta">
                         <strong>{&data.settings.owner_name}</strong>
-                        <span>{if sheet_connected { "Đã nối Google Sheet" } else { "Chưa nối Sheet" }}</span>
+                        <span>{"Quản trị cửa hàng"}</span>
                     </div>
                 </div>
             </aside>
@@ -762,9 +695,7 @@ fn app() -> Html {
                                                 <div class="panel-icon">{icon_home()}</div>
                                                 <div>
                                                     <h3>{"Đơn Khách · Tạo Đơn Mới"}</h3>
-                                                    <p>
-                                                        {if sheet_connected { "Đã kết nối Google Sheet · Đơn mới sẽ tự động lưu về Sheet" } else { "Vào Cài đặt để gắn link Google Sheet tự động lưu đơn" }}
-                                                    </p>
+                                                    <p>{"Lên đơn bán tại quầy, hẹn ngày trả đơn và lưu trực tiếp trên máy"}</p>
                                                 </div>
                                             </div>
                                             <div class="panel-actions">
@@ -969,15 +900,19 @@ fn app() -> Html {
                                                 <div class="panel-icon">{icon_orders()}</div>
                                                 <div>
                                                     <h3>{"Danh Sách Đơn Khách"}</h3>
-                                                    <p>
-                                                        {if sheet_connected { "Đã nối Google Sheet · Có thể bấm nút đám mây để đẩy lại đơn lên Sheet" } else { "Vào Cài đặt để gắn link Google Sheet tự động lưu đơn" }}
-                                                    </p>
+                                                    <p>{"Theo dõi đơn đã đặt và bấm Xuất Excel khi cần tổng hợp"}</p>
                                                 </div>
                                             </div>
                                             <div class="panel-actions">
                                                 <span class="btn btn-outline" style="cursor:default;">
                                                     {format!("Số đơn: {}", data.orders.len())}
                                                 </span>
+                                                <button
+                                                    class="btn btn-green"
+                                                    onclick={on_export_excel.clone()}
+                                                >
+                                                    {"Xuất Excel (.xls)"}
+                                                </button>
                                                 <button
                                                     class="btn btn-gold"
                                                     onclick={let active_tab = active_tab.clone(); move |_| active_tab.set(Tab::Home)}
@@ -1028,7 +963,6 @@ fn app() -> Html {
                                                                     for filtered_orders.iter().map(|ord| {
                                                                         let oid = ord.id;
                                                                         let ord_print = ord.clone();
-                                                                        let ord_sync = ord.clone();
                                                                         let receipt_order = receipt_order.clone();
                                                                         let data_paid = data.clone();
                                                                         let update_paid = update_and_save.clone();
@@ -1039,9 +973,6 @@ fn app() -> Html {
                                                                         let data_del = data.clone();
                                                                         let update_del = update_and_save.clone();
                                                                         let msg_del = set_msg.clone();
-                                                                        let msg_sync = set_msg.clone();
-                                                                        let sheet_url = data.settings.google_sheet_webhook_url.clone();
-                                                                        let shop_name = data.settings.shop_name.clone();
 
                                                                         let pill = match ord.status {
                                                                             OrderStatus::Paid => "pill pill-green",
@@ -1089,22 +1020,6 @@ fn app() -> Html {
                                                                                         <button class="circle-btn gold" title="Xem / In hóa đơn" onclick={move |_| receipt_order.set(Some(ord_print.clone()))}>
                                                                                             {icon_print()}
                                                                                         </button>
-                                                                                        {
-                                                                                            if !sheet_url.trim().is_empty() {
-                                                                                                html! {
-                                                                                                    <button class="circle-btn edit" title="Đẩy đơn lên Google Sheet" onclick={move |_| {
-                                                                                                        match sync_order_to_sheet(&sheet_url, &ord_sync, &shop_name) {
-                                                                                                            Ok(()) => msg_sync(false, format!("Đã đẩy đơn {} lên Google Sheet!", ord_sync.code)),
-                                                                                                            Err(e) => msg_sync(true, e),
-                                                                                                        }
-                                                                                                    }}>
-                                                                                                        {icon_cloud()}
-                                                                                                    </button>
-                                                                                                }
-                                                                                            } else {
-                                                                                                html! {}
-                                                                                            }
-                                                                                        }
                                                                                         {
                                                                                             if ord.status == OrderStatus::Pending {
                                                                                                 html! {
@@ -1389,45 +1304,6 @@ fn app() -> Html {
                                     <section class="panel-card">
                                         <div class="panel-header">
                                             <div class="panel-title-wrap">
-                                                <div class="panel-icon">{icon_cloud()}</div>
-                                                <div>
-                                                    <h3>{"Kết Nối Google Sheet (Tự Động Lưu Đơn)"}</h3>
-                                                    <p>{"Mỗi khi khách đặt xong đơn, hệ thống tự động đẩy 1 dòng dữ liệu về Google Sheet của bạn"}</p>
-                                                </div>
-                                            </div>
-                                        </div>
-
-                                        <form onsubmit={on_save_settings.clone()}>
-                                            <div class="field" style="margin-bottom: 12px;">
-                                                <label>{"Google Apps Script Web App URL"}</label>
-                                                <input
-                                                    class="input"
-                                                    type="url"
-                                                    placeholder="https://script.google.com/macros/s/.../exec"
-                                                    value={(*set_sheet_url).clone()}
-                                                    oninput={let set_sheet_url = set_sheet_url.clone(); move |e: InputEvent| set_sheet_url.set(input_value(&e))}
-                                                />
-                                            </div>
-                                            <div class="panel-actions" style="margin-bottom: 16px;">
-                                                <button type="submit" class="btn btn-green">{"Lưu Kết Nối"}</button>
-                                                <button type="button" class="btn btn-gold" onclick={on_test_sheet}>
-                                                    {"Gửi Thử 1 Dòng Lên Sheet"}
-                                                </button>
-                                            </div>
-                                        </form>
-
-                                        <div style="background:#f6f9f7; border:1px solid var(--border); border-radius:12px; padding:14px;">
-                                            <strong style="font-size:0.9rem; color:var(--leaf-green);">{"Hướng dẫn lấy link trong 1 phút:"}</strong>
-                                            <p class="item-sub" style="margin:6px 0 8px;">
-                                                {"1. Mở file Google Sheet của bạn -> Tiện ích mở rộng -> Apps Script. 2. Dán đoạn code bên dưới vào và lưu. 3. Bấm Triển khai -> Ứng dụng web -> Quyền truy cập: Bất kỳ ai (Anyone). 4. Dán link /exec vào ô phía trên."}
-                                            </p>
-                                            <textarea class="textarea" rows="5" readonly=true value={APPS_SCRIPT_SNIPPET} />
-                                        </div>
-                                    </section>
-
-                                    <section class="panel-card">
-                                        <div class="panel-header">
-                                            <div class="panel-title-wrap">
                                                 <div class="panel-icon">{icon_settings()}</div>
                                                 <div>
                                                     <h3>{"Thông Tin Cửa Hàng & Hóa Đơn"}</h3>
@@ -1468,12 +1344,13 @@ fn app() -> Html {
                                             <div class="panel-title-wrap">
                                                 <div class="panel-icon">{icon_settings()}</div>
                                                 <div>
-                                                    <h3>{"Sao Lưu & Khôi Phục Dữ Liệu"}</h3>
-                                                    <p>{"Xuất file .json để sao lưu hoặc chuyển dữ liệu sang thiết bị khác"}</p>
+                                                    <h3>{"Xuất Excel & Sao Lưu Dữ Liệu"}</h3>
+                                                    <p>{"Xuất toàn bộ đơn hàng ra file Excel (.xls) hoặc sao lưu dữ liệu .json"}</p>
                                                 </div>
                                             </div>
                                         </div>
                                         <div class="panel-actions">
+                                            <button class="btn btn-green" onclick={on_export_excel}>{"Xuất Đơn Hàng (.xls)"}</button>
                                             <button class="btn btn-gold" onclick={on_export_json}>{"Xuất File Sao Lưu (.json)"}</button>
                                             <label class="btn btn-outline file-label">
                                                 {"Nhập File Sao Lưu (.json)"}
@@ -1632,4 +1509,3 @@ fn app() -> Html {
 fn main() {
     yew::Renderer::<App>::new().render();
 }
-

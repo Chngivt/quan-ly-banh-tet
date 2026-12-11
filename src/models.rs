@@ -63,8 +63,6 @@ pub struct ShopSettings {
     pub phone: String,
     pub address: String,
     pub footer_note: String,
-    #[serde(default)]
-    pub google_sheet_webhook_url: String,
 }
 
 impl Default for ShopSettings {
@@ -75,7 +73,6 @@ impl Default for ShopSettings {
             phone: "0909 123 456".to_string(),
             address: "123 Đường Lê Lợi, Q.1, TP.HCM".to_string(),
             footer_note: "Cảm ơn quý khách đã ủng hộ tiệm!".to_string(),
-            google_sheet_webhook_url: String::new(),
         }
     }
 }
@@ -405,6 +402,65 @@ impl AppData {
         list.sort_by(|a, b| b.2.cmp(&a.2).then_with(|| b.1.cmp(&a.1)));
         list
     }
+
+    /// Exports all recorded orders into an Excel-compatible UTF-8 `.xls` HTML workbook table.
+    pub fn export_orders_excel_html(&self) -> String {
+        let mut rows = String::new();
+        for ord in &self.orders {
+            let items_text = ord
+                .items
+                .iter()
+                .map(|i| format!("{} (x{})", i.name, i.quantity))
+                .collect::<Vec<_>>()
+                .join(", ");
+            let order_date = if ord.order_date.is_empty() {
+                ord.created_at.as_str()
+            } else {
+                ord.order_date.as_str()
+            };
+            rows.push_str(&format!(
+                "<tr><td>{}</td><td>{}</td><td>{}</td><td>{}</td><td>{}</td><td>{}</td><td>{}</td><td>{}</td><td>{}</td><td>{}</td><td>{}</td><td>{}</td><td>{}</td></tr>",
+                escape_html(&ord.code),
+                escape_html(order_date),
+                escape_html(&ord.delivery_date),
+                escape_html(&ord.delivery_time),
+                escape_html(&ord.created_at),
+                escape_html(&ord.customer_name),
+                escape_html(&ord.customer_phone),
+                escape_html(&items_text),
+                ord.discount,
+                ord.total,
+                escape_html(ord.status.label()),
+                escape_html(&ord.note),
+                escape_html(&self.settings.shop_name),
+            ));
+        }
+
+        format!(
+            "<html xmlns:o=\"urn:schemas-microsoft-com:office:office\" xmlns:x=\"urn:schemas-microsoft-com:office:excel\" xmlns=\"http://www.w3.org/TR/REC-html40\">\
+            <head><meta charset=\"UTF-8\"><!--[if gte mso 9]><xml><x:ExcelWorkbook><x:ExcelWorksheets><x:ExcelWorksheet><x:Name>DanhSachDonHang</x:Name><x:WorksheetOptions><x:DisplayGridlines/></x:WorksheetOptions></x:ExcelWorksheet></x:ExcelWorksheets></x:ExcelWorkbook></xml><![endif]--></head>\
+            <body><table border=\"1\" cellspacing=\"0\" cellpadding=\"5\">\
+            <thead><tr style=\"background:#165b33;color:#ffffff;font-weight:bold;\">\
+            <th>Mã đơn</th><th>Ngày lên đơn</th><th>Ngày trả đơn</th><th>Giờ trả đơn</th><th>Thời gian tạo</th><th>Tên khách hàng</th><th>SĐT</th><th>Danh sách món</th><th>Giảm giá (VNĐ)</th><th>Tổng tiền (VNĐ)</th><th>Trạng thái</th><th>Ghi chú</th><th>Cửa hàng</th>\
+            </tr></thead>\
+            <tbody>{rows}</tbody></table></body></html>"
+        )
+    }
+}
+
+fn escape_html(raw: &str) -> String {
+    let mut out = String::with_capacity(raw.len());
+    for ch in raw.chars() {
+        match ch {
+            '&' => out.push_str("&amp;"),
+            '<' => out.push_str("&lt;"),
+            '>' => out.push_str("&gt;"),
+            '"' => out.push_str("&quot;"),
+            '\'' => out.push_str("&#39;"),
+            _ => out.push(ch),
+        }
+    }
+    out
 }
 
 /// Formats integer amount in Vietnamese Dong with dot thousand separators, e.g. `135.000 ₫`.
@@ -611,5 +667,35 @@ mod tests {
         data.delete_order(order.id).unwrap();
         assert_eq!(data.orders.len(), 0);
         assert_eq!(data.products[0].stock, initial_stock);
+    }
+
+    #[test]
+    fn test_export_orders_excel_html_contains_headers_and_escaped_order() {
+        let mut data = AppData::default_seeded();
+        data.create_order(
+            vec![CartItem {
+                product_id: 1,
+                name: data.products[0].name.clone(),
+                price: 135_000,
+                quantity: 2,
+            }],
+            "Chị <Lan>".to_string(),
+            "0909123456".to_string(),
+            "Ghi chú & test".to_string(),
+            10_000,
+            OrderStatus::Paid,
+            "2026-12-11 10:00".to_string(),
+            "2026-12-11".to_string(),
+            "2026-12-12".to_string(),
+            "17:00".to_string(),
+        )
+        .unwrap();
+
+        let html = data.export_orders_excel_html();
+        assert!(html.contains("<th>Mã đơn</th>"));
+        assert!(html.contains("<td>BT-0001</td>"));
+        assert!(html.contains("<td>Chị &lt;Lan&gt;</td>"));
+        assert!(html.contains("<td>Ghi chú &amp; test</td>"));
+        assert!(html.contains("<td>260000</td>"));
     }
 }
