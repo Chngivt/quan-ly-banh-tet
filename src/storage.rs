@@ -1,7 +1,7 @@
 use gloo_storage::{LocalStorage, Storage};
 use serde::Serialize;
 use wasm_bindgen::JsCast;
-use web_sys::{Blob, BlobPropertyBag, Headers, HtmlAnchorElement, RequestInit, RequestMode, Url};
+use web_sys::{Blob, BlobPropertyBag, HtmlAnchorElement, RequestInit, RequestMode, Url};
 
 use crate::models::{AppData, Order};
 
@@ -56,23 +56,34 @@ struct GoogleSheetPayload<'a> {
     shop_name: &'a str,
 }
 
-fn post_json_no_cors(webhook_url: &str, json_body: &str) -> Result<(), String> {
+fn validate_apps_script_url(webhook_url: &str) -> Result<String, String> {
     let url = webhook_url.trim();
     if url.is_empty() {
         return Err("Chưa nhập đường dẫn Google Apps Script Web App URL.".to_string());
     }
+    if url.contains("docs.google.com/spreadsheets") {
+        return Err("Bạn đang dán nhầm link file Google Sheet! Hãy vào Tiện ích mở rộng -> Apps Script -> Triển khai Ứng dụng web và dán link kết thúc bằng /exec.".to_string());
+    }
+    if url.ends_with("/dev") {
+        return Err("Bạn đang dán link /dev (chỉ dùng thử). Hãy bấm Triển khai -> Ứng dụng web và copy link kết thúc bằng /exec.".to_string());
+    }
+    if !url.starts_with("https://script.google.com/macros/") {
+        return Err("Link Web App phải bắt đầu bằng https://script.google.com/macros/... và kết thúc bằng /exec.".to_string());
+    }
+    Ok(url.to_string())
+}
+
+fn post_json_no_cors(webhook_url: &str, json_body: &str) -> Result<(), String> {
+    let url = validate_apps_script_url(webhook_url)?;
     let window = web_sys::window().ok_or("Không truy cập được cửa sổ trình duyệt.")?;
 
+    // Pure simple POST request (no custom Headers object) so browser sends text/plain body cleanly across no-cors.
     let opts = RequestInit::new();
     opts.set_method("POST");
     opts.set_mode(RequestMode::NoCors);
     opts.set_body(&wasm_bindgen::JsValue::from_str(json_body));
 
-    let headers = Headers::new().map_err(|_| "Không tạo được header HTTP.")?;
-    let _ = headers.set("Content-Type", "text/plain;charset=utf-8");
-    opts.set_headers(&headers);
-
-    let _promise = window.fetch_with_str_and_init(url, &opts);
+    let _promise = window.fetch_with_str_and_init(&url, &opts);
     Ok(())
 }
 
