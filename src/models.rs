@@ -339,6 +339,26 @@ impl AppData {
         Ok(())
     }
 
+    /// Permanently removes an order from local storage (restoring stock first if not already cancelled).
+    pub fn delete_order(&mut self, order_id: u64) -> Result<(), String> {
+        let pos = self
+            .orders
+            .iter()
+            .position(|o| o.id == order_id)
+            .ok_or_else(|| "Không tìm thấy đơn hàng để xóa.".to_string())?;
+
+        if self.orders[pos].status != OrderStatus::Cancelled {
+            let items = self.orders[pos].items.clone();
+            for item in items {
+                if let Some(product) = self.products.iter_mut().find(|p| p.id == item.product_id) {
+                    product.stock = product.stock.saturating_add(item.quantity);
+                }
+            }
+        }
+        self.orders.remove(pos);
+        Ok(())
+    }
+
     pub fn total_revenue(&self) -> u64 {
         self.orders
             .iter()
@@ -559,5 +579,37 @@ mod tests {
         let legacy_json = r#"{"products":[],"orders":[],"next_product_id":1,"next_order_id":1}"#;
         let parsed: AppData = serde_json::from_str(legacy_json).expect("legacy json should parse");
         assert_eq!(parsed.settings.shop_name, "Tiệm Bánh Tét Truyền Thống");
+    }
+
+    #[test]
+    fn test_delete_order_removes_permanently_and_restores_stock() {
+        let mut data = AppData::default_seeded();
+        let initial_stock = data.products[0].stock;
+        let items = vec![CartItem {
+            product_id: 1,
+            name: data.products[0].name.clone(),
+            price: 135_000,
+            quantity: 2,
+        }];
+        let order = data
+            .create_order(
+                items,
+                "Khách Test".to_string(),
+                "".to_string(),
+                "".to_string(),
+                0,
+                OrderStatus::Paid,
+                "2026-12-11 10:00".to_string(),
+                "2026-12-11".to_string(),
+                "2026-12-11".to_string(),
+                "17:00".to_string(),
+            )
+            .unwrap();
+
+        assert_eq!(data.orders.len(), 1);
+        assert_eq!(data.products[0].stock, initial_stock - 2);
+        data.delete_order(order.id).unwrap();
+        assert_eq!(data.orders.len(), 0);
+        assert_eq!(data.products[0].stock, initial_stock);
     }
 }

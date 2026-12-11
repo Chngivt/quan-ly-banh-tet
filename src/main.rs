@@ -196,6 +196,14 @@ fn icon_cloud() -> Html {
     }
 }
 
+fn icon_x() -> Html {
+    html! {
+        <svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2.2">
+            <path d="M18 6 6 18M6 6l12 12" />
+        </svg>
+    }
+}
+
 const APPS_SCRIPT_SNIPPET: &str = r#"function appendOrderPayload(raw) {
   var sheet = SpreadsheetApp.getActiveSpreadsheet().getActiveSheet();
   if (sheet.getLastRow() === 0) {
@@ -535,7 +543,6 @@ fn app() -> Html {
             Err(_) => set_msg(true, "Không thể xuất JSON.".to_string()),
         })
     };
-
     let on_import_json = {
         let update_and_save = update_and_save.clone();
         let set_shop_name = set_shop_name.clone();
@@ -591,6 +598,7 @@ fn app() -> Html {
             input.set_value("");
         })
     };
+
     let on_reset_sample = {
         let update_and_save = update_and_save.clone();
         let cart = cart.clone();
@@ -671,7 +679,7 @@ fn app() -> Html {
                             onclick={let active_tab = active_tab.clone(); move |_| active_tab.set(Tab::OrderList)}
                         >
                             {icon_orders()}
-                            <span>{format!("Danh sách đơn ({})", data.orders.len())}</span>
+                            <span>{"Danh sách đơn"}</span>
                         </button>
                         <button
                             class={classes!("nav-item", (*active_tab == Tab::EditMenu).then_some("active"))}
@@ -967,6 +975,9 @@ fn app() -> Html {
                                                 </div>
                                             </div>
                                             <div class="panel-actions">
+                                                <span class="btn btn-outline" style="cursor:default;">
+                                                    {format!("Số đơn: {}", data.orders.len())}
+                                                </span>
                                                 <button
                                                     class="btn btn-gold"
                                                     onclick={let active_tab = active_tab.clone(); move |_| active_tab.set(Tab::Home)}
@@ -1025,6 +1036,9 @@ fn app() -> Html {
                                                                         let data_cancel = data.clone();
                                                                         let update_cancel = update_and_save.clone();
                                                                         let msg_cancel = set_msg.clone();
+                                                                        let data_del = data.clone();
+                                                                        let update_del = update_and_save.clone();
+                                                                        let msg_del = set_msg.clone();
                                                                         let msg_sync = set_msg.clone();
                                                                         let sheet_url = data.settings.google_sheet_webhook_url.clone();
                                                                         let shop_name = data.settings.shop_name.clone();
@@ -1114,7 +1128,7 @@ fn app() -> Html {
                                                                                         {
                                                                                             if ord.status != OrderStatus::Cancelled {
                                                                                                 html! {
-                                                                                                    <button class="circle-btn delete" title="Hủy đơn & hoàn kho" onclick={move |_| {
+                                                                                                    <button class="circle-btn gold" title="Hủy đơn & hoàn kho" onclick={move |_| {
                                                                                                         let mut next = (*data_cancel).clone();
                                                                                                         match next.cancel_order(oid) {
                                                                                                             Ok(()) => {
@@ -1124,13 +1138,25 @@ fn app() -> Html {
                                                                                                             Err(e) => msg_cancel(true, e),
                                                                                                         }
                                                                                                     }}>
-                                                                                                        {icon_trash()}
+                                                                                                        {icon_x()}
                                                                                                     </button>
                                                                                                 }
                                                                                             } else {
                                                                                                 html! {}
                                                                                             }
                                                                                         }
+                                                                                        <button class="circle-btn delete" title="Xóa đơn khỏi máy" onclick={move |_| {
+                                                                                            let mut next = (*data_del).clone();
+                                                                                            match next.delete_order(oid) {
+                                                                                                Ok(()) => {
+                                                                                                    update_del(next);
+                                                                                                    msg_del(false, "Đã xóa đơn khỏi máy.".to_string());
+                                                                                                }
+                                                                                                Err(e) => msg_del(true, e),
+                                                                                            }
+                                                                                        }}>
+                                                                                            {icon_trash()}
+                                                                                        </button>
                                                                                     </div>
                                                                                 </td>
                                                                             </tr>
