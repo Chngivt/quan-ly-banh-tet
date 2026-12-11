@@ -51,11 +51,34 @@ pub struct Order {
 }
 
 #[derive(Debug, Clone, PartialEq, Serialize, Deserialize)]
+pub struct ShopSettings {
+    pub shop_name: String,
+    pub owner_name: String,
+    pub phone: String,
+    pub address: String,
+    pub footer_note: String,
+}
+
+impl Default for ShopSettings {
+    fn default() -> Self {
+        Self {
+            shop_name: "Tiệm Bánh Tét Truyền Thống".to_string(),
+            owner_name: "Chủ Tiệm".to_string(),
+            phone: "0909 123 456".to_string(),
+            address: "123 Đường Lê Lợi, Q.1, TP.HCM".to_string(),
+            footer_note: "Cảm ơn quý khách đã ủng hộ tiệm!".to_string(),
+        }
+    }
+}
+
+#[derive(Debug, Clone, PartialEq, Serialize, Deserialize)]
 pub struct AppData {
     pub products: Vec<Product>,
     pub orders: Vec<Order>,
     pub next_product_id: u64,
     pub next_order_id: u64,
+    #[serde(default)]
+    pub settings: ShopSettings,
 }
 
 impl Default for AppData {
@@ -113,6 +136,7 @@ impl AppData {
             orders: vec![],
             next_product_id: 6,
             next_order_id: 1,
+            settings: ShopSettings::default(),
         }
     }
 
@@ -498,5 +522,12 @@ mod tests {
         assert_eq!(top[0].0, "Bánh Tét Nhân Thịt Trứng Muối");
         assert_eq!(top[0].1, 3);
         assert_eq!(top[0].2, 405_000);
+    }
+
+    #[test]
+    fn test_app_data_deserializes_without_settings() {
+        let legacy_json = r#"{"products":[],"orders":[],"next_product_id":1,"next_order_id":1}"#;
+        let parsed: AppData = serde_json::from_str(legacy_json).expect("legacy json should parse");
+        assert_eq!(parsed.settings.shop_name, "Tiệm Bánh Tét Truyền Thống");
     }
 }
