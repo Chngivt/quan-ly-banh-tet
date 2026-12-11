@@ -41,6 +41,12 @@ pub struct Order {
     pub id: u64,
     pub code: String,
     pub created_at: String,
+    #[serde(default)]
+    pub order_date: String,
+    #[serde(default)]
+    pub delivery_date: String,
+    #[serde(default)]
+    pub delivery_time: String,
     pub customer_name: String,
     pub customer_phone: String,
     pub note: String,
@@ -57,6 +63,8 @@ pub struct ShopSettings {
     pub phone: String,
     pub address: String,
     pub footer_note: String,
+    #[serde(default)]
+    pub google_sheet_webhook_url: String,
 }
 
 impl Default for ShopSettings {
@@ -67,6 +75,7 @@ impl Default for ShopSettings {
             phone: "0909 123 456".to_string(),
             address: "123 Đường Lê Lợi, Q.1, TP.HCM".to_string(),
             footer_note: "Cảm ơn quý khách đã ủng hộ tiệm!".to_string(),
+            google_sheet_webhook_url: String::new(),
         }
     }
 }
@@ -228,6 +237,9 @@ impl AppData {
         discount: u64,
         status: OrderStatus,
         created_at: String,
+        order_date: String,
+        delivery_date: String,
+        delivery_time: String,
     ) -> Result<Order, String> {
         if items.is_empty() {
             return Err("Giỏ hàng đang trống.".to_string());
@@ -272,6 +284,9 @@ impl AppData {
             id,
             code: format!("BT-{id:04}"),
             created_at,
+            order_date: order_date.trim().to_string(),
+            delivery_date: delivery_date.trim().to_string(),
+            delivery_time: delivery_time.trim().to_string(),
             customer_name: if customer_name.trim().is_empty() {
                 "Khách lẻ".to_string()
             } else {
@@ -419,11 +434,17 @@ mod tests {
                 20_000,
                 OrderStatus::Paid,
                 "2026-12-11 10:00".to_string(),
+                "2026-12-11".to_string(),
+                "2026-12-12".to_string(),
+                "17:30".to_string(),
             )
             .expect("order should succeed");
 
         assert_eq!(order.code, "BT-0001");
         assert_eq!(order.total, 250_000);
+        assert_eq!(order.order_date, "2026-12-11");
+        assert_eq!(order.delivery_date, "2026-12-12");
+        assert_eq!(order.delivery_time, "17:30");
         assert_eq!(data.products[0].stock, initial_stock - 2);
         assert_eq!(data.total_revenue(), 250_000);
         assert_eq!(data.total_orders_paid(), 1);
@@ -449,6 +470,9 @@ mod tests {
             0,
             OrderStatus::Paid,
             "2026-12-11 10:00".to_string(),
+            "2026-12-11".to_string(),
+            "2026-12-11".to_string(),
+            "16:00".to_string(),
         );
 
         assert!(result.is_err());
@@ -476,6 +500,9 @@ mod tests {
                 0,
                 OrderStatus::Paid,
                 "2026-12-11 11:00".to_string(),
+                "2026-12-11".to_string(),
+                "2026-12-11".to_string(),
+                "18:00".to_string(),
             )
             .unwrap();
 
@@ -515,6 +542,9 @@ mod tests {
             0,
             OrderStatus::Paid,
             "2026-12-11 12:00".to_string(),
+            "2026-12-11".to_string(),
+            "2026-12-11".to_string(),
+            "19:00".to_string(),
         )
         .unwrap();
 
