@@ -10,16 +10,10 @@ use yew::prelude::*;
 #[derive(Clone, Copy, PartialEq, Eq)]
 enum Tab {
     Home,
-    Menu,
+    OrderList,
     EditMenu,
     Reports,
     Settings,
-}
-
-#[derive(Clone, Copy, PartialEq, Eq)]
-enum HomeOrderView {
-    Create,
-    List,
 }
 
 #[derive(Clone, PartialEq)]
@@ -132,10 +126,12 @@ fn icon_home() -> Html {
     }
 }
 
-fn icon_food() -> Html {
+fn icon_orders() -> Html {
     html! {
         <svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2">
-            <path d="M4 3v7a3 3 0 0 0 6 0V3M7 3v18M16 3c0 5 3 6 3 10v8M16 3v18" />
+            <path d="M9 5H7a2 2 0 0 0-2 2v12a2 2 0 0 0 2 2h10a2 2 0 0 0 2-2V7a2 2 0 0 0-2-2h-2" />
+            <rect x="9" y="3" width="6" height="4" rx="1" />
+            <path d="M9 12h6M9 16h4" />
         </svg>
     }
 }
@@ -200,19 +196,28 @@ fn icon_cloud() -> Html {
     }
 }
 
-const APPS_SCRIPT_SNIPPET: &str = r#"function doPost(e) {
+const APPS_SCRIPT_SNIPPET: &str = r#"function appendOrderPayload(raw) {
   var sheet = SpreadsheetApp.getActiveSpreadsheet().getActiveSheet();
   if (sheet.getLastRow() === 0) {
     sheet.appendRow(["Mã đơn","Ngày lên đơn","Ngày trả đơn","Giờ trả đơn","Thời gian tạo","Tên khách hàng","SĐT","Danh sách món","Giảm giá","Tổng tiền","Trạng thái","Ghi chú","Cửa hàng"]);
     sheet.getRange(1,1,1,13).setFontWeight("bold");
   }
-  var data = JSON.parse((e && e.postData && e.postData.contents) || "{}");
+  var data = JSON.parse(raw || "{}");
+  if (!data || (!data.code && !data.customer_name && !data.items_text)) { return; }
   sheet.appendRow([
     data.code || "", data.order_date || "", data.delivery_date || "", data.delivery_time || "",
     data.created_at || "", data.customer_name || "", data.customer_phone || "",
     data.items_text || "", data.discount || 0, data.total || 0,
     data.status || "", data.note || "", data.shop_name || ""
   ]);
+}
+function doPost(e) {
+  var raw = (e && e.postData && e.postData.contents) ? e.postData.contents : ((e && e.parameter && e.parameter.payload) || "{}");
+  appendOrderPayload(raw);
+  return ContentService.createTextOutput(JSON.stringify({ok: true})).setMimeType(ContentService.MimeType.JSON);
+}
+function doGet(e) {
+  if (e && e.parameter && e.parameter.payload) { appendOrderPayload(e.parameter.payload); }
   return ContentService.createTextOutput(JSON.stringify({ok: true})).setMimeType(ContentService.MimeType.JSON);
 }"#;
 
@@ -220,7 +225,6 @@ const APPS_SCRIPT_SNIPPET: &str = r#"function doPost(e) {
 fn app() -> Html {
     let data = use_state(load_initial_data);
     let active_tab = use_state(|| Tab::Home);
-    let home_view = use_state(|| HomeOrderView::Create);
     let banner = use_state(|| Option::<BannerMessage>::None);
 
     // Menu (Món ăn) & Chỉnh sửa món ăn state
@@ -587,7 +591,6 @@ fn app() -> Html {
             input.set_value("");
         })
     };
-
     let on_reset_sample = {
         let update_and_save = update_and_save.clone();
         let cart = cart.clone();
@@ -611,6 +614,7 @@ fn app() -> Html {
             set_msg(false, "Đã khôi phục dữ liệu mẫu ban đầu.".to_string());
         })
     };
+
     let open_add_product_modal = {
         let show_product_modal = show_product_modal.clone();
         let editing_product_id = editing_product_id.clone();
@@ -634,7 +638,7 @@ fn app() -> Html {
     let top_products = data.top_selling_products();
     let header_subtitle = match *active_tab {
         Tab::Home => "Đơn khách: Lên đơn nhanh, hẹn ngày giờ trả đơn & tự động lưu Google Sheet",
-        Tab::Menu => "Thực đơn bánh tét hiện có tại cửa hàng",
+        Tab::OrderList => "Danh sách đơn khách hàng đã đặt, hẹn ngày trả đơn & đồng bộ Sheet",
         Tab::EditMenu => "Thêm món ăn mới, bỏ món hoặc chỉnh sửa giá bán và tồn kho",
         Tab::Reports => "Thống kê doanh thu và mặt hàng bán chạy nhất",
         Tab::Settings => "Thiết lập cửa hàng, kết nối Google Sheet và sao lưu dữ liệu",
@@ -663,11 +667,11 @@ fn app() -> Html {
                             <span>{"Trang chủ"}</span>
                         </button>
                         <button
-                            class={classes!("nav-item", (*active_tab == Tab::Menu).then_some("active"))}
-                            onclick={let active_tab = active_tab.clone(); move |_| active_tab.set(Tab::Menu)}
+                            class={classes!("nav-item", (*active_tab == Tab::OrderList).then_some("active"))}
+                            onclick={let active_tab = active_tab.clone(); move |_| active_tab.set(Tab::OrderList)}
                         >
-                            {icon_food()}
-                            <span>{"Món ăn"}</span>
+                            {icon_orders()}
+                            <span>{format!("Danh sách đơn ({})", data.orders.len())}</span>
                         </button>
                         <button
                             class={classes!("nav-item", (*active_tab == Tab::EditMenu).then_some("active"))}
@@ -729,464 +733,419 @@ fn app() -> Html {
 
                     {
                         match *active_tab {
-                            // TRANG CHỦ = PHẦN ĐƠN KHÁCH (Tạo đơn mới + Danh sách đơn)
-                            Tab::Home => html! {
-                                <section class="panel-card">
-                                    <div class="panel-header">
-                                        <div class="panel-title-wrap">
-                                            <div class="panel-icon">{icon_home()}</div>
-                                            <div>
-                                                <h3>
-                                                    {if *home_view == HomeOrderView::Create { "Đơn Khách · Tạo Đơn Mới" } else { "Đơn Khách · Danh Sách Đơn" }}
-                                                </h3>
-                                                <p>
-                                                    {if sheet_connected { "Đã kết nối Google Sheet · Đơn mới sẽ tự động lưu về Sheet" } else { "Vào Cài đặt để gắn link Google Sheet tự động lưu đơn" }}
-                                                </p>
+                            // TRANG CHỦ = TẠO ĐƠN KHÁCH MỚI
+                            Tab::Home => {
+                                let pq = pos_search.trim().to_lowercase();
+                                let pos_items: Vec<Product> = data
+                                    .products
+                                    .iter()
+                                    .filter(|p| {
+                                        let match_cat = *pos_cat_filter == "Tất cả" || p.category == *pos_cat_filter;
+                                        let match_q = pq.is_empty() || p.name.to_lowercase().contains(&pq);
+                                        match_cat && match_q
+                                    })
+                                    .cloned()
+                                    .collect();
+
+                                html! {
+                                    <section class="panel-card">
+                                        <div class="panel-header">
+                                            <div class="panel-title-wrap">
+                                                <div class="panel-icon">{icon_home()}</div>
+                                                <div>
+                                                    <h3>{"Đơn Khách · Tạo Đơn Mới"}</h3>
+                                                    <p>
+                                                        {if sheet_connected { "Đã kết nối Google Sheet · Đơn mới sẽ tự động lưu về Sheet" } else { "Vào Cài đặt để gắn link Google Sheet tự động lưu đơn" }}
+                                                    </p>
+                                                </div>
+                                            </div>
+                                            <div class="panel-actions">
+                                                <button
+                                                    class="btn btn-green"
+                                                    onclick={let active_tab = active_tab.clone(); move |_| active_tab.set(Tab::OrderList)}
+                                                >
+                                                    {format!("Danh Sách Đơn ({})", data.orders.len())}
+                                                </button>
                                             </div>
                                         </div>
-                                        <div class="panel-actions">
-                                            <button
-                                                class={classes!("btn", if *home_view == HomeOrderView::List { "btn-green" } else { "btn-outline" })}
-                                                onclick={let home_view = home_view.clone(); move |_| home_view.set(HomeOrderView::List)}
-                                            >
-                                                {format!("Danh Sách Đơn ({})", data.orders.len())}
-                                            </button>
-                                            <button
-                                                class="btn btn-gold"
-                                                onclick={let home_view = home_view.clone(); move |_| home_view.set(HomeOrderView::Create)}
-                                            >
-                                                {"+ Tạo Đơn Mới"}
-                                            </button>
-                                        </div>
-                                    </div>
 
-                                    {
-                                        if *home_view == HomeOrderView::Create {
-                                            let pq = pos_search.trim().to_lowercase();
-                                            let pos_items: Vec<Product> = data
-                                                .products
-                                                .iter()
-                                                .filter(|p| {
-                                                    let match_cat = *pos_cat_filter == "Tất cả" || p.category == *pos_cat_filter;
-                                                    let match_q = pq.is_empty() || p.name.to_lowercase().contains(&pq);
-                                                    match_cat && match_q
-                                                })
-                                                .cloned()
-                                                .collect();
+                                        <div class="pos-layout">
+                                            <div>
+                                                <div class="toolbar">
+                                                    <input
+                                                        class="input"
+                                                        type="text"
+                                                        placeholder="Tìm bánh tét để thêm vào đơn..."
+                                                        value={(*pos_search).clone()}
+                                                        oninput={let pos_search = pos_search.clone(); move |e: InputEvent| pos_search.set(input_value(&e))}
+                                                    />
+                                                    <select
+                                                        class="select"
+                                                        onchange={let pos_cat_filter = pos_cat_filter.clone(); move |e: Event| pos_cat_filter.set(select_value(&e))}
+                                                    >
+                                                        {
+                                                            for categories.iter().map(|c| html! {
+                                                                <option value={c.clone()} selected={*pos_cat_filter == *c}>{c}</option>
+                                                            })
+                                                        }
+                                                    </select>
+                                                </div>
 
-                                            html! {
-                                                <div class="pos-layout">
-                                                    <div>
-                                                        <div class="toolbar">
-                                                            <input
-                                                                class="input"
-                                                                type="text"
-                                                                placeholder="Tìm bánh tét để thêm vào đơn..."
-                                                                value={(*pos_search).clone()}
-                                                                oninput={let pos_search = pos_search.clone(); move |e: InputEvent| pos_search.set(input_value(&e))}
-                                                            />
-                                                            <select
-                                                                class="select"
-                                                                onchange={let pos_cat_filter = pos_cat_filter.clone(); move |e: Event| pos_cat_filter.set(select_value(&e))}
-                                                            >
+                                                <div class="product-grid">
+                                                    {
+                                                        for pos_items.iter().map(|product| {
+                                                            let p_clone = product.clone();
+                                                            let on_add = on_add_to_cart.clone();
+                                                            let out = product.stock == 0;
+                                                            html! {
+                                                                <div class={classes!("product-card", out.then_some("out-of-stock"))}>
+                                                                    <div>
+                                                                        <span class="pill pill-green">{&product.category}</span>
+                                                                        <div class="product-name">{&product.name}</div>
+                                                                    </div>
+                                                                    <div>
+                                                                        <div class="product-meta">
+                                                                            <span class="product-price">{format_vnd(product.price)}</span>
+                                                                            <span>{format!("Còn: {} {}", product.stock, product.unit)}</span>
+                                                                        </div>
+                                                                        <button
+                                                                            class="btn btn-green btn-sm"
+                                                                            style="width: 100%; margin-top: 10px;"
+                                                                            disabled={out}
+                                                                            onclick={move |_| on_add.emit(p_clone.clone())}
+                                                                        >
+                                                                            {if out { "Hết hàng" } else { "+ Chọn món" }}
+                                                                        </button>
+                                                                    </div>
+                                                                </div>
+                                                            }
+                                                        })
+                                                    }
+                                                </div>
+                                            </div>
+
+                                            <aside class="cart-box">
+                                                <div style="display:flex; justify-content:space-between; align-items:center; margin-bottom:12px;">
+                                                    <strong>{"Giỏ Hàng Khách"}</strong>
+                                                    {
+                                                        if !cart.is_empty() {
+                                                            html! {
+                                                                <button type="button" class="btn btn-outline btn-sm" onclick={let cart = cart.clone(); move |_| cart.set(vec![])}>
+                                                                    {"Xóa giỏ"}
+                                                                </button>
+                                                            }
+                                                        } else {
+                                                            html! {}
+                                                        }
+                                                    }
+                                                </div>
+
+                                                {
+                                                    if cart.is_empty() {
+                                                        html! { <div class="empty-state" style="padding: 18px 8px;">{"Chọn món bên trái để thêm vào đơn."}</div> }
+                                                    } else {
+                                                        html! {
+                                                            <div class="cart-list">
                                                                 {
-                                                                    for categories.iter().map(|c| html! {
-                                                                        <option value={c.clone()} selected={*pos_cat_filter == *c}>{c}</option>
+                                                                    for cart.iter().map(|item| {
+                                                                        let pid = item.product_id;
+                                                                        let on_qty = on_change_qty.clone();
+                                                                        let line = item.price.saturating_mul(u64::from(item.quantity));
+                                                                        html! {
+                                                                            <div class="cart-item">
+                                                                                <div style="flex:1;">
+                                                                                    <div style="font-weight:700; font-size:0.88rem;">{&item.name}</div>
+                                                                                    <div class="item-sub">{format!("{} × {} = {}", format_vnd(item.price), item.quantity, format_vnd(line))}</div>
+                                                                                </div>
+                                                                                <div class="qty-controls">
+                                                                                    <button type="button" class="qty-btn" onclick={let on_qty = on_qty.clone(); move |_| on_qty.emit((pid, -1))}>{"-"}</button>
+                                                                                    <span style="min-width:18px; text-align:center; font-weight:700;">{item.quantity}</span>
+                                                                                    <button type="button" class="qty-btn" onclick={move |_| on_qty.emit((pid, 1))}>{"+"}</button>
+                                                                                </div>
+                                                                            </div>
+                                                                        }
                                                                     })
                                                                 }
+                                                            </div>
+                                                        }
+                                                    }
+                                                }
+
+                                                <form onsubmit={on_checkout}>
+                                                    <div class="form-grid">
+                                                        <div class="field">
+                                                            <label>{"Tên khách hàng"}</label>
+                                                            <input class="input" type="text" placeholder="Khách lẻ" value={(*customer_name).clone()} oninput={let customer_name = customer_name.clone(); move |e: InputEvent| customer_name.set(input_value(&e))} />
+                                                        </div>
+                                                        <div class="field">
+                                                            <label>{"Số điện thoại"}</label>
+                                                            <input class="input" type="text" placeholder="09xx..." value={(*customer_phone).clone()} oninput={let customer_phone = customer_phone.clone(); move |e: InputEvent| customer_phone.set(input_value(&e))} />
+                                                        </div>
+                                                    </div>
+
+                                                    <div class="form-grid">
+                                                        <div class="field">
+                                                            <label>{"Ngày khách lên đơn"}</label>
+                                                            <input class="input" type="date" value={(*order_date_input).clone()} onchange={let order_date_input = order_date_input.clone(); move |e: Event| order_date_input.set(change_input_value(&e))} />
+                                                        </div>
+                                                        <div class="field">
+                                                            <label>{"Ngày trả đơn"}</label>
+                                                            <input class="input" type="date" value={(*delivery_date_input).clone()} onchange={let delivery_date_input = delivery_date_input.clone(); move |e: Event| delivery_date_input.set(change_input_value(&e))} />
+                                                        </div>
+                                                        <div class="field">
+                                                            <label>{"Giờ trả đơn"}</label>
+                                                            <input class="input" type="time" value={(*delivery_time_input).clone()} onchange={let delivery_time_input = delivery_time_input.clone(); move |e: Event| delivery_time_input.set(change_input_value(&e))} />
+                                                        </div>
+                                                    </div>
+
+                                                    <div class="form-grid">
+                                                        <div class="field">
+                                                            <label>{"Giảm giá (VNĐ)"}</label>
+                                                            <input class="input" type="number" min="0" step="1000" value={(*discount_input).clone()} oninput={let discount_input = discount_input.clone(); move |e: InputEvent| discount_input.set(input_value(&e))} />
+                                                        </div>
+                                                        <div class="field">
+                                                            <label>{"Trạng thái"}</label>
+                                                            <select class="select" onchange={let order_status_select = order_status_select.clone(); move |e: Event| {
+                                                                if select_value(&e) == "Pending" { order_status_select.set(OrderStatus::Pending); } else { order_status_select.set(OrderStatus::Paid); }
+                                                            }}>
+                                                                <option value="Paid" selected={*order_status_select == OrderStatus::Paid}>{"Đã thanh toán"}</option>
+                                                                <option value="Pending" selected={*order_status_select == OrderStatus::Pending}>{"Đặt trước / Chờ thu"}</option>
                                                             </select>
                                                         </div>
-
-                                                        <div class="product-grid">
-                                                            {
-                                                                for pos_items.iter().map(|product| {
-                                                                    let p_clone = product.clone();
-                                                                    let on_add = on_add_to_cart.clone();
-                                                                    let out = product.stock == 0;
-                                                                    html! {
-                                                                        <div class={classes!("product-card", out.then_some("out-of-stock"))}>
-                                                                            <div>
-                                                                                <span class="pill pill-green">{&product.category}</span>
-                                                                                <div class="product-name">{&product.name}</div>
-                                                                            </div>
-                                                                            <div>
-                                                                                <div class="product-meta">
-                                                                                    <span class="product-price">{format_vnd(product.price)}</span>
-                                                                                    <span>{format!("Còn: {} {}", product.stock, product.unit)}</span>
-                                                                                </div>
-                                                                                <button
-                                                                                    class="btn btn-green btn-sm"
-                                                                                    style="width: 100%; margin-top: 10px;"
-                                                                                    disabled={out}
-                                                                                    onclick={move |_| on_add.emit(p_clone.clone())}
-                                                                                >
-                                                                                    {if out { "Hết hàng" } else { "+ Chọn món" }}
-                                                                                </button>
-                                                                            </div>
-                                                                        </div>
-                                                                    }
-                                                                })
-                                                            }
-                                                        </div>
                                                     </div>
+                                                    <div class="field" style="margin-bottom:10px;">
+                                                        <label>{"Ghi chú giao / nhận"}</label>
+                                                        <textarea class="textarea" rows="2" placeholder="Ví dụ: Cắt sẵn, giao tận nơi..." value={(*order_note).clone()} oninput={let order_note = order_note.clone(); move |e: InputEvent| order_note.set(textarea_value(&e))} />
+                                                    </div>
+                                                    <div class="summary-box">
+                                                        <div class="summary-row"><span>{"Tạm tính"}</span><span>{format_vnd(subtotal)}</span></div>
+                                                        <div class="summary-row"><span>{"Giảm giá"}</span><span>{format_vnd(discount_val)}</span></div>
+                                                        <div class="summary-row total"><span>{"Thành tiền"}</span><span>{format_vnd(final_total)}</span></div>
+                                                    </div>
+                                                    <button type="submit" class="btn btn-gold" style="width:100%; margin-top:12px;" disabled={cart.is_empty()}>
+                                                        {"Hoàn Tất & Lưu Đơn"}
+                                                    </button>
+                                                </form>
+                                            </aside>
+                                        </div>
+                                    </section>
+                                }
+                            }
 
-                                                    <aside class="cart-box">
-                                                        <div style="display:flex; justify-content:space-between; align-items:center; margin-bottom:12px;">
-                                                            <strong>{"Giỏ Hàng Khách"}</strong>
-                                                            {
-                                                                if !cart.is_empty() {
-                                                                    html! {
-                                                                        <button type="button" class="btn btn-outline btn-sm" onclick={let cart = cart.clone(); move |_| cart.set(vec![])}>
-                                                                            {"Xóa giỏ"}
-                                                                        </button>
-                                                                    }
-                                                                } else {
-                                                                    html! {}
-                                                                }
-                                                            }
-                                                        </div>
+                            // DANH SÁCH ĐƠN (thay cho tab Món ăn cũ)
+                            Tab::OrderList => {
+                                let oq = order_search.trim().to_lowercase();
+                                let filtered_orders: Vec<Order> = data
+                                    .orders
+                                    .iter()
+                                    .filter(|o| {
+                                        let match_q = oq.is_empty()
+                                            || o.code.to_lowercase().contains(&oq)
+                                            || o.customer_name.to_lowercase().contains(&oq)
+                                            || o.customer_phone.to_lowercase().contains(&oq);
+                                        let match_status = match order_status_filter.as_str() {
+                                            "Paid" => o.status == OrderStatus::Paid,
+                                            "Pending" => o.status == OrderStatus::Pending,
+                                            "Cancelled" => o.status == OrderStatus::Cancelled,
+                                            _ => true,
+                                        };
+                                        match_q && match_status
+                                    })
+                                    .cloned()
+                                    .collect();
 
-                                                        {
-                                                            if cart.is_empty() {
-                                                                html! { <div class="empty-state" style="padding: 18px 8px;">{"Chọn món bên trái để thêm vào đơn."}</div> }
-                                                            } else {
-                                                                html! {
-                                                                    <div class="cart-list">
-                                                                        {
-                                                                            for cart.iter().map(|item| {
-                                                                                let pid = item.product_id;
-                                                                                let on_qty = on_change_qty.clone();
-                                                                                let line = item.price.saturating_mul(u64::from(item.quantity));
-                                                                                html! {
-                                                                                    <div class="cart-item">
-                                                                                        <div style="flex:1;">
-                                                                                            <div style="font-weight:700; font-size:0.88rem;">{&item.name}</div>
-                                                                                            <div class="item-sub">{format!("{} × {} = {}", format_vnd(item.price), item.quantity, format_vnd(line))}</div>
-                                                                                        </div>
-                                                                                        <div class="qty-controls">
-                                                                                            <button type="button" class="qty-btn" onclick={let on_qty = on_qty.clone(); move |_| on_qty.emit((pid, -1))}>{"-"}</button>
-                                                                                            <span style="min-width:18px; text-align:center; font-weight:700;">{item.quantity}</span>
-                                                                                            <button type="button" class="qty-btn" onclick={move |_| on_qty.emit((pid, 1))}>{"+"}</button>
-                                                                                        </div>
-                                                                                    </div>
-                                                                                }
-                                                                            })
-                                                                        }
-                                                                    </div>
-                                                                }
-                                                            }
-                                                        }
-
-                                                        <form onsubmit={on_checkout}>
-                                                            <div class="form-grid">
-                                                                <div class="field">
-                                                                    <label>{"Tên khách hàng"}</label>
-                                                                    <input class="input" type="text" placeholder="Khách lẻ" value={(*customer_name).clone()} oninput={let customer_name = customer_name.clone(); move |e: InputEvent| customer_name.set(input_value(&e))} />
-                                                                </div>
-                                                                <div class="field">
-                                                                    <label>{"Số điện thoại"}</label>
-                                                                    <input class="input" type="text" placeholder="09xx..." value={(*customer_phone).clone()} oninput={let customer_phone = customer_phone.clone(); move |e: InputEvent| customer_phone.set(input_value(&e))} />
-                                                                </div>
-                                                            </div>
-
-                                                            <div class="form-grid">
-                                                                <div class="field">
-                                                                    <label>{"Ngày khách lên đơn"}</label>
-                                                                    <input class="input" type="date" value={(*order_date_input).clone()} onchange={let order_date_input = order_date_input.clone(); move |e: Event| order_date_input.set(change_input_value(&e))} />
-                                                                </div>
-                                                                <div class="field">
-                                                                    <label>{"Ngày trả đơn"}</label>
-                                                                    <input class="input" type="date" value={(*delivery_date_input).clone()} onchange={let delivery_date_input = delivery_date_input.clone(); move |e: Event| delivery_date_input.set(change_input_value(&e))} />
-                                                                </div>
-                                                                <div class="field">
-                                                                    <label>{"Giờ trả đơn"}</label>
-                                                                    <input class="input" type="time" value={(*delivery_time_input).clone()} onchange={let delivery_time_input = delivery_time_input.clone(); move |e: Event| delivery_time_input.set(change_input_value(&e))} />
-                                                                </div>
-                                                            </div>
-
-                                                            <div class="form-grid">
-                                                                <div class="field">
-                                                                    <label>{"Giảm giá (VNĐ)"}</label>
-                                                                    <input class="input" type="number" min="0" step="1000" value={(*discount_input).clone()} oninput={let discount_input = discount_input.clone(); move |e: InputEvent| discount_input.set(input_value(&e))} />
-                                                                </div>
-                                                                <div class="field">
-                                                                    <label>{"Trạng thái"}</label>
-                                                                    <select class="select" onchange={let order_status_select = order_status_select.clone(); move |e: Event| {
-                                                                        if select_value(&e) == "Pending" { order_status_select.set(OrderStatus::Pending); } else { order_status_select.set(OrderStatus::Paid); }
-                                                                    }}>
-                                                                        <option value="Paid" selected={*order_status_select == OrderStatus::Paid}>{"Đã thanh toán"}</option>
-                                                                        <option value="Pending" selected={*order_status_select == OrderStatus::Pending}>{"Đặt trước / Chờ thu"}</option>
-                                                                    </select>
-                                                                </div>
-                                                            </div>
-                                                            <div class="field" style="margin-bottom:10px;">
-                                                                <label>{"Ghi chú giao / nhận"}</label>
-                                                                <textarea class="textarea" rows="2" placeholder="Ví dụ: Cắt sẵn, giao tận nơi..." value={(*order_note).clone()} oninput={let order_note = order_note.clone(); move |e: InputEvent| order_note.set(textarea_value(&e))} />
-                                                            </div>
-                                                            <div class="summary-box">
-                                                                <div class="summary-row"><span>{"Tạm tính"}</span><span>{format_vnd(subtotal)}</span></div>
-                                                                <div class="summary-row"><span>{"Giảm giá"}</span><span>{format_vnd(discount_val)}</span></div>
-                                                                <div class="summary-row total"><span>{"Thành tiền"}</span><span>{format_vnd(final_total)}</span></div>
-                                                            </div>
-                                                            <button type="submit" class="btn btn-gold" style="width:100%; margin-top:12px;" disabled={cart.is_empty()}>
-                                                                {"Hoàn Tất & Lưu Đơn"}
-                                                            </button>
-                                                        </form>
-                                                    </aside>
-                                                </div>
-                                            }
-                                        } else {
-                                            let oq = order_search.trim().to_lowercase();
-                                            let filtered_orders: Vec<Order> = data
-                                                .orders
-                                                .iter()
-                                                .filter(|o| {
-                                                    let match_q = oq.is_empty()
-                                                        || o.code.to_lowercase().contains(&oq)
-                                                        || o.customer_name.to_lowercase().contains(&oq)
-                                                        || o.customer_phone.to_lowercase().contains(&oq);
-                                                    let match_status = match order_status_filter.as_str() {
-                                                        "Paid" => o.status == OrderStatus::Paid,
-                                                        "Pending" => o.status == OrderStatus::Pending,
-                                                        "Cancelled" => o.status == OrderStatus::Cancelled,
-                                                        _ => true,
-                                                    };
-                                                    match_q && match_status
-                                                })
-                                                .cloned()
-                                                .collect();
-
-                                            html! {
+                                html! {
+                                    <section class="panel-card">
+                                        <div class="panel-header">
+                                            <div class="panel-title-wrap">
+                                                <div class="panel-icon">{icon_orders()}</div>
                                                 <div>
-                                                    <div class="toolbar">
-                                                        <input
-                                                            class="input"
-                                                            type="text"
-                                                            placeholder="Tìm mã đơn (BT-0001), tên khách, SĐT..."
-                                                            value={(*order_search).clone()}
-                                                            oninput={let order_search = order_search.clone(); move |e: InputEvent| order_search.set(input_value(&e))}
-                                                        />
-                                                        <select
-                                                            class="select"
-                                                            onchange={let order_status_filter = order_status_filter.clone(); move |e: Event| order_status_filter.set(select_value(&e))}
-                                                        >
-                                                            <option value="Tất cả" selected={*order_status_filter == "Tất cả"}>{"Tất cả trạng thái"}</option>
-                                                            <option value="Paid" selected={*order_status_filter == "Paid"}>{"Đã thanh toán"}</option>
-                                                            <option value="Pending" selected={*order_status_filter == "Pending"}>{"Chờ thanh toán"}</option>
-                                                            <option value="Cancelled" selected={*order_status_filter == "Cancelled"}>{"Đã hủy"}</option>
-                                                        </select>
-                                                    </div>
-
-                                                    {
-                                                        if filtered_orders.is_empty() {
-                                                            html! { <div class="empty-state">{"Chưa có đơn hàng nào khớp tìm kiếm."}</div> }
-                                                        } else {
-                                                            html! {
-                                                                <div class="table-wrap">
-                                                                    <table>
-                                                                        <thead>
-                                                                            <tr>
-                                                                                <th>{"Khách hàng"}</th>
-                                                                                <th>{"Món đã đặt"}</th>
-                                                                                <th>{"Ngày lên / Trả đơn"}</th>
-                                                                                <th>{"Tổng tiền"}</th>
-                                                                                <th>{"Trạng thái"}</th>
-                                                                                <th>{"Thao tác"}</th>
-                                                                            </tr>
-                                                                        </thead>
-                                                                        <tbody>
-                                                                            {
-                                                                                for filtered_orders.iter().map(|ord| {
-                                                                                    let oid = ord.id;
-                                                                                    let ord_print = ord.clone();
-                                                                                    let ord_sync = ord.clone();
-                                                                                    let receipt_order = receipt_order.clone();
-                                                                                    let data_paid = data.clone();
-                                                                                    let update_paid = update_and_save.clone();
-                                                                                    let msg_paid = set_msg.clone();
-                                                                                    let data_cancel = data.clone();
-                                                                                    let update_cancel = update_and_save.clone();
-                                                                                    let msg_cancel = set_msg.clone();
-                                                                                    let msg_sync = set_msg.clone();
-                                                                                    let sheet_url = data.settings.google_sheet_webhook_url.clone();
-                                                                                    let shop_name = data.settings.shop_name.clone();
-
-                                                                                    let pill = match ord.status {
-                                                                                        OrderStatus::Paid => "pill pill-green",
-                                                                                        OrderStatus::Pending => "pill pill-gold",
-                                                                                        OrderStatus::Cancelled => "pill pill-red",
-                                                                                    };
-                                                                                    let items_summary = ord
-                                                                                        .items
-                                                                                        .iter()
-                                                                                        .map(|i| format!("{} (×{})", i.name, i.quantity))
-                                                                                        .collect::<Vec<_>>()
-                                                                                        .join(", ");
-                                                                                    let initials: String = ord.customer_name.chars().take(2).collect();
-
-                                                                                    let order_day = if ord.order_date.is_empty() { &ord.created_at } else { &ord.order_date };
-                                                                                    let return_info = match (ord.delivery_date.is_empty(), ord.delivery_time.is_empty()) {
-                                                                                        (false, false) => format!("Trả: {} lúc {}", ord.delivery_date, ord.delivery_time),
-                                                                                        (false, true) => format!("Trả: {}", ord.delivery_date),
-                                                                                        (true, false) => format!("Trả lúc {}", ord.delivery_time),
-                                                                                        (true, true) => "Giao ngay".to_string(),
-                                                                                    };
-
-                                                                                    html! {
-                                                                                        <tr>
-                                                                                            <td>
-                                                                                                <div class="item-cell">
-                                                                                                    <div class="item-thumb">{initials}</div>
-                                                                                                    <div>
-                                                                                                        <strong>{&ord.customer_name}</strong>
-                                                                                                        <div class="item-sub">
-                                                                                                            {if ord.customer_phone.is_empty() { ord.code.clone() } else { format!("{} · {}", ord.code, ord.customer_phone) }}
-                                                                                                        </div>
-                                                                                                    </div>
-                                                                                                </div>
-                                                                                            </td>
-                                                                                            <td style="max-width: 240px;">{items_summary}</td>
-                                                                                            <td>
-                                                                                                <div><strong>{format!("Lên: {}", order_day)}</strong></div>
-                                                                                                <div class="item-sub">{return_info}</div>
-                                                                                            </td>
-                                                                                            <td><strong>{format_vnd(ord.total)}</strong></td>
-                                                                                            <td><span class={pill}>{ord.status.label()}</span></td>
-                                                                                            <td>
-                                                                                                <div class="icon-actions">
-                                                                                                    <button class="circle-btn gold" title="Xem / In hóa đơn" onclick={move |_| receipt_order.set(Some(ord_print.clone()))}>
-                                                                                                        {icon_print()}
-                                                                                                    </button>
-                                                                                                    {
-                                                                                                        if !sheet_url.trim().is_empty() {
-                                                                                                            html! {
-                                                                                                                <button class="circle-btn edit" title="Đẩy đơn lên Google Sheet" onclick={move |_| {
-                                                                                                                    match sync_order_to_sheet(&sheet_url, &ord_sync, &shop_name) {
-                                                                                                                        Ok(()) => msg_sync(false, format!("Đã đẩy đơn {} lên Google Sheet!", ord_sync.code)),
-                                                                                                                        Err(e) => msg_sync(true, e),
-                                                                                                                    }
-                                                                                                                }}>
-                                                                                                                    {icon_cloud()}
-                                                                                                                </button>
-                                                                                                            }
-                                                                                                        } else {
-                                                                                                            html! {}
-                                                                                                        }
-                                                                                                    }
-                                                                                                    {
-                                                                                                        if ord.status == OrderStatus::Pending {
-                                                                                                            html! {
-                                                                                                                <button class="circle-btn edit" title="Xác nhận thu tiền" onclick={move |_| {
-                                                                                                                    let mut next = (*data_paid).clone();
-                                                                                                                    match next.mark_order_paid(oid) {
-                                                                                                                        Ok(()) => {
-                                                                                                                            update_paid(next);
-                                                                                                                            msg_paid(false, "Đã xác nhận thanh toán!".to_string());
-                                                                                                                        }
-                                                                                                                        Err(e) => msg_paid(true, e),
-                                                                                                                    }
-                                                                                                                }}>
-                                                                                                                    {icon_check()}
-                                                                                                                </button>
-                                                                                                            }
-                                                                                                        } else {
-                                                                                                            html! {}
-                                                                                                        }
-                                                                                                    }
-                                                                                                    {
-                                                                                                        if ord.status != OrderStatus::Cancelled {
-                                                                                                            html! {
-                                                                                                                <button class="circle-btn delete" title="Hủy đơn & hoàn kho" onclick={move |_| {
-                                                                                                                    let mut next = (*data_cancel).clone();
-                                                                                                                    match next.cancel_order(oid) {
-                                                                                                                        Ok(()) => {
-                                                                                                                            update_cancel(next);
-                                                                                                                            msg_cancel(false, "Đã hủy đơn và hoàn tồn kho.".to_string());
-                                                                                                                        }
-                                                                                                                        Err(e) => msg_cancel(true, e),
-                                                                                                                    }
-                                                                                                                }}>
-                                                                                                                    {icon_trash()}
-                                                                                                                </button>
-                                                                                                            }
-                                                                                                        } else {
-                                                                                                            html! {}
-                                                                                                        }
-                                                                                                    }
-                                                                                                </div>
-                                                                                            </td>
-                                                                                        </tr>
-                                                                                    }
-                                                                                })
-                                                                            }
-                                                                        </tbody>
-                                                                    </table>
-                                                                </div>
-                                                            }
-                                                        }
-                                                    }
+                                                    <h3>{"Danh Sách Đơn Khách"}</h3>
+                                                    <p>
+                                                        {if sheet_connected { "Đã nối Google Sheet · Có thể bấm nút đám mây để đẩy lại đơn lên Sheet" } else { "Vào Cài đặt để gắn link Google Sheet tự động lưu đơn" }}
+                                                    </p>
                                                 </div>
-                                            }
-                                        }
-                                    }
-                                </section>
-                            },
-
-                            // MÓN ĂN: Xem thực đơn & giá bán nhanh
-                            Tab::Menu => html! {
-                                <section class="panel-card">
-                                    <div class="panel-header">
-                                        <div class="panel-title-wrap">
-                                            <div class="panel-icon">{icon_food()}</div>
-                                            <div>
-                                                <h3>{"Thực Đơn Món Ăn Hiện Có"}</h3>
-                                                <p>{"Xem nhanh các loại bánh tét đang mở bán tại tiệm"}</p>
+                                            </div>
+                                            <div class="panel-actions">
+                                                <button
+                                                    class="btn btn-gold"
+                                                    onclick={let active_tab = active_tab.clone(); move |_| active_tab.set(Tab::Home)}
+                                                >
+                                                    {"+ Tạo Đơn Mới"}
+                                                </button>
                                             </div>
                                         </div>
-                                        <div class="panel-actions">
-                                            <button
-                                                class="btn btn-gold"
-                                                onclick={let active_tab = active_tab.clone(); move |_| active_tab.set(Tab::EditMenu)}
-                                            >
-                                                {"Chỉnh Sửa Món Ăn"}
-                                            </button>
-                                            <button
-                                                class="btn btn-green"
-                                                onclick={
-                                                    let active_tab = active_tab.clone();
-                                                    let home_view = home_view.clone();
-                                                    move |_| {
-                                                        home_view.set(HomeOrderView::Create);
-                                                        active_tab.set(Tab::Home);
-                                                    }
-                                                }
-                                            >
-                                                {"+ Lên Đơn Ngay"}
-                                            </button>
-                                        </div>
-                                    </div>
 
-                                    <div class="product-grid">
+                                        <div class="toolbar">
+                                            <input
+                                                class="input"
+                                                type="text"
+                                                placeholder="Tìm mã đơn (BT-0001), tên khách, SĐT..."
+                                                value={(*order_search).clone()}
+                                                oninput={let order_search = order_search.clone(); move |e: InputEvent| order_search.set(input_value(&e))}
+                                            />
+                                            <select
+                                                class="select"
+                                                onchange={let order_status_filter = order_status_filter.clone(); move |e: Event| order_status_filter.set(select_value(&e))}
+                                            >
+                                                <option value="Tất cả" selected={*order_status_filter == "Tất cả"}>{"Tất cả trạng thái"}</option>
+                                                <option value="Paid" selected={*order_status_filter == "Paid"}>{"Đã thanh toán"}</option>
+                                                <option value="Pending" selected={*order_status_filter == "Pending"}>{"Chờ thanh toán"}</option>
+                                                <option value="Cancelled" selected={*order_status_filter == "Cancelled"}>{"Đã hủy"}</option>
+                                            </select>
+                                        </div>
+
                                         {
-                                            for data.products.iter().map(|p| {
-                                                let out = p.stock == 0;
+                                            if filtered_orders.is_empty() {
+                                                html! { <div class="empty-state">{"Chưa có đơn hàng nào khớp tìm kiếm."}</div> }
+                                            } else {
                                                 html! {
-                                                    <div class={classes!("product-card", out.then_some("out-of-stock"))}>
-                                                        <div>
-                                                            <span class="pill pill-green">{&p.category}</span>
-                                                            <div class="product-name">{&p.name}</div>
-                                                        </div>
-                                                        <div class="product-meta">
-                                                            <span class="product-price">{format_vnd(p.price)}</span>
-                                                            <span>{format!("Còn: {} {}", p.stock, p.unit)}</span>
-                                                        </div>
+                                                    <div class="table-wrap">
+                                                        <table>
+                                                            <thead>
+                                                                <tr>
+                                                                    <th>{"Khách hàng"}</th>
+                                                                    <th>{"Món đã đặt"}</th>
+                                                                    <th>{"Ngày lên / Trả đơn"}</th>
+                                                                    <th>{"Tổng tiền"}</th>
+                                                                    <th>{"Trạng thái"}</th>
+                                                                    <th>{"Thao tác"}</th>
+                                                                </tr>
+                                                            </thead>
+                                                            <tbody>
+                                                                {
+                                                                    for filtered_orders.iter().map(|ord| {
+                                                                        let oid = ord.id;
+                                                                        let ord_print = ord.clone();
+                                                                        let ord_sync = ord.clone();
+                                                                        let receipt_order = receipt_order.clone();
+                                                                        let data_paid = data.clone();
+                                                                        let update_paid = update_and_save.clone();
+                                                                        let msg_paid = set_msg.clone();
+                                                                        let data_cancel = data.clone();
+                                                                        let update_cancel = update_and_save.clone();
+                                                                        let msg_cancel = set_msg.clone();
+                                                                        let msg_sync = set_msg.clone();
+                                                                        let sheet_url = data.settings.google_sheet_webhook_url.clone();
+                                                                        let shop_name = data.settings.shop_name.clone();
+
+                                                                        let pill = match ord.status {
+                                                                            OrderStatus::Paid => "pill pill-green",
+                                                                            OrderStatus::Pending => "pill pill-gold",
+                                                                            OrderStatus::Cancelled => "pill pill-red",
+                                                                        };
+                                                                        let items_summary = ord
+                                                                            .items
+                                                                            .iter()
+                                                                            .map(|i| format!("{} (×{})", i.name, i.quantity))
+                                                                            .collect::<Vec<_>>()
+                                                                            .join(", ");
+                                                                        let initials: String = ord.customer_name.chars().take(2).collect();
+
+                                                                        let order_day = if ord.order_date.is_empty() { &ord.created_at } else { &ord.order_date };
+                                                                        let return_info = match (ord.delivery_date.is_empty(), ord.delivery_time.is_empty()) {
+                                                                            (false, false) => format!("Trả: {} lúc {}", ord.delivery_date, ord.delivery_time),
+                                                                            (false, true) => format!("Trả: {}", ord.delivery_date),
+                                                                            (true, false) => format!("Trả lúc {}", ord.delivery_time),
+                                                                            (true, true) => "Giao ngay".to_string(),
+                                                                        };
+
+                                                                        html! {
+                                                                            <tr>
+                                                                                <td>
+                                                                                    <div class="item-cell">
+                                                                                        <div class="item-thumb">{initials}</div>
+                                                                                        <div>
+                                                                                            <strong>{&ord.customer_name}</strong>
+                                                                                            <div class="item-sub">
+                                                                                                {if ord.customer_phone.is_empty() { ord.code.clone() } else { format!("{} · {}", ord.code, ord.customer_phone) }}
+                                                                                            </div>
+                                                                                        </div>
+                                                                                    </div>
+                                                                                </td>
+                                                                                <td style="max-width: 240px;">{items_summary}</td>
+                                                                                <td>
+                                                                                    <div><strong>{format!("Lên: {}", order_day)}</strong></div>
+                                                                                    <div class="item-sub">{return_info}</div>
+                                                                                </td>
+                                                                                <td><strong>{format_vnd(ord.total)}</strong></td>
+                                                                                <td><span class={pill}>{ord.status.label()}</span></td>
+                                                                                <td>
+                                                                                    <div class="icon-actions">
+                                                                                        <button class="circle-btn gold" title="Xem / In hóa đơn" onclick={move |_| receipt_order.set(Some(ord_print.clone()))}>
+                                                                                            {icon_print()}
+                                                                                        </button>
+                                                                                        {
+                                                                                            if !sheet_url.trim().is_empty() {
+                                                                                                html! {
+                                                                                                    <button class="circle-btn edit" title="Đẩy đơn lên Google Sheet" onclick={move |_| {
+                                                                                                        match sync_order_to_sheet(&sheet_url, &ord_sync, &shop_name) {
+                                                                                                            Ok(()) => msg_sync(false, format!("Đã đẩy đơn {} lên Google Sheet!", ord_sync.code)),
+                                                                                                            Err(e) => msg_sync(true, e),
+                                                                                                        }
+                                                                                                    }}>
+                                                                                                        {icon_cloud()}
+                                                                                                    </button>
+                                                                                                }
+                                                                                            } else {
+                                                                                                html! {}
+                                                                                            }
+                                                                                        }
+                                                                                        {
+                                                                                            if ord.status == OrderStatus::Pending {
+                                                                                                html! {
+                                                                                                    <button class="circle-btn edit" title="Xác nhận thu tiền" onclick={move |_| {
+                                                                                                        let mut next = (*data_paid).clone();
+                                                                                                        match next.mark_order_paid(oid) {
+                                                                                                            Ok(()) => {
+                                                                                                                update_paid(next);
+                                                                                                                msg_paid(false, "Đã xác nhận thanh toán!".to_string());
+                                                                                                            }
+                                                                                                            Err(e) => msg_paid(true, e),
+                                                                                                        }
+                                                                                                    }}>
+                                                                                                        {icon_check()}
+                                                                                                    </button>
+                                                                                                }
+                                                                                            } else {
+                                                                                                html! {}
+                                                                                            }
+                                                                                        }
+                                                                                        {
+                                                                                            if ord.status != OrderStatus::Cancelled {
+                                                                                                html! {
+                                                                                                    <button class="circle-btn delete" title="Hủy đơn & hoàn kho" onclick={move |_| {
+                                                                                                        let mut next = (*data_cancel).clone();
+                                                                                                        match next.cancel_order(oid) {
+                                                                                                            Ok(()) => {
+                                                                                                                update_cancel(next);
+                                                                                                                msg_cancel(false, "Đã hủy đơn và hoàn tồn kho.".to_string());
+                                                                                                            }
+                                                                                                            Err(e) => msg_cancel(true, e),
+                                                                                                        }
+                                                                                                    }}>
+                                                                                                        {icon_trash()}
+                                                                                                    </button>
+                                                                                                }
+                                                                                            } else {
+                                                                                                html! {}
+                                                                                            }
+                                                                                        }
+                                                                                    </div>
+                                                                                </td>
+                                                                            </tr>
+                                                                        }
+                                                                    })
+                                                                }
+                                                            </tbody>
+                                                        </table>
                                                     </div>
                                                 }
-                                            })
+                                            }
                                         }
-                                    </div>
-                                </section>
-                            },
+                                    </section>
+                                }
+                            }
 
                             // CHỈNH SỬA MÓN ĂN (thay cho vị trí Đơn khách cũ): Thêm, bỏ món, chỉnh giá
                             Tab::EditMenu => {
@@ -1647,3 +1606,4 @@ fn app() -> Html {
 fn main() {
     yew::Renderer::<App>::new().render();
 }
+
