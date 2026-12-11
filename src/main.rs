@@ -11,15 +11,15 @@ use yew::prelude::*;
 enum Tab {
     Home,
     Menu,
-    Orders,
+    EditMenu,
     Reports,
     Settings,
 }
 
 #[derive(Clone, Copy, PartialEq, Eq)]
-enum OrderViewMode {
-    List,
+enum HomeOrderView {
     Create,
+    List,
 }
 
 #[derive(Clone, PartialEq)]
@@ -32,7 +32,6 @@ struct BannerMessage {
 fn load_initial_data() -> AppData {
     storage::load_data()
 }
-
 #[cfg(not(target_arch = "wasm32"))]
 fn load_initial_data() -> AppData {
     AppData::default_seeded()
@@ -42,7 +41,6 @@ fn load_initial_data() -> AppData {
 fn persist_data(data: &AppData) {
     storage::save_data(data);
 }
-
 #[cfg(not(target_arch = "wasm32"))]
 fn persist_data(_data: &AppData) {}
 
@@ -50,17 +48,42 @@ fn persist_data(_data: &AppData) {}
 fn now_str() -> String {
     storage::current_timestamp_str()
 }
-
 #[cfg(not(target_arch = "wasm32"))]
 fn now_str() -> String {
     "2026-12-11 00:00".to_string()
 }
 
 #[cfg(target_arch = "wasm32")]
+fn today_str() -> String {
+    storage::today_date_str()
+}
+#[cfg(not(target_arch = "wasm32"))]
+fn today_str() -> String {
+    "2026-12-11".to_string()
+}
+
+#[cfg(target_arch = "wasm32")]
+fn sync_order_to_sheet(url: &str, order: &Order, shop_name: &str) -> Result<(), String> {
+    storage::push_order_to_google_sheet(url, order, shop_name)
+}
+#[cfg(not(target_arch = "wasm32"))]
+fn sync_order_to_sheet(_url: &str, _order: &Order, _shop_name: &str) -> Result<(), String> {
+    Ok(())
+}
+
+#[cfg(target_arch = "wasm32")]
+fn test_sheet_ping(url: &str, shop_name: &str) -> Result<(), String> {
+    storage::ping_google_sheet(url, shop_name)
+}
+#[cfg(not(target_arch = "wasm32"))]
+fn test_sheet_ping(_url: &str, _shop_name: &str) -> Result<(), String> {
+    Ok(())
+}
+
+#[cfg(target_arch = "wasm32")]
 fn download_json(filename: &str, content: &str) -> Result<(), String> {
     storage::trigger_json_download(filename, content)
 }
-
 #[cfg(not(target_arch = "wasm32"))]
 fn download_json(_filename: &str, _content: &str) -> Result<(), String> {
     Ok(())
@@ -70,11 +93,17 @@ fn download_json(_filename: &str, _content: &str) -> Result<(), String> {
 fn trigger_print() {
     storage::print_page();
 }
-
 #[cfg(not(target_arch = "wasm32"))]
 fn trigger_print() {}
 
 fn input_value(e: &InputEvent) -> String {
+    e.target()
+        .and_then(|t| t.dyn_into::<HtmlInputElement>().ok())
+        .map(|i| i.value())
+        .unwrap_or_default()
+}
+
+fn change_input_value(e: &Event) -> String {
     e.target()
         .and_then(|t| t.dyn_into::<HtmlInputElement>().ok())
         .map(|i| i.value())
@@ -111,12 +140,11 @@ fn icon_food() -> Html {
     }
 }
 
-fn icon_orders() -> Html {
+fn icon_edit_menu() -> Html {
     html! {
         <svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2">
-            <path d="M9 5H7a2 2 0 0 0-2 2v12a2 2 0 0 0 2 2h10a2 2 0 0 0 2-2V7a2 2 0 0 0-2-2h-2" />
-            <rect x="9" y="3" width="6" height="4" rx="1" />
-            <path d="M9 12h6M9 16h4" />
+            <path d="M12 20h9" />
+            <path d="M16.5 3.5a2.1 2.1 0 0 1 3 3L7 19l-4 1 1-4Z" />
         </svg>
     }
 }
@@ -134,15 +162,6 @@ fn icon_settings() -> Html {
         <svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2">
             <circle cx="12" cy="12" r="3" />
             <path d="M19.4 15a1.7 1.7 0 0 0 .3 1.9l.1.1a2 2 0 1 1-2.8 2.8l-.1-.1a1.7 1.7 0 0 0-1.9-.3 1.7 1.7 0 0 0-1 1.5V21a2 2 0 1 1-4 0v-.1a1.7 1.7 0 0 0-1-1.5 1.7 1.7 0 0 0-1.9.3l-.1.1a2 2 0 1 1-2.8-2.8l.1-.1a1.7 1.7 0 0 0 .3-1.9 1.7 1.7 0 0 0-1.5-1H3a2 2 0 1 1 0-4h.1a1.7 1.7 0 0 0 1.5-1 1.7 1.7 0 0 0-.3-1.9l-.1-.1a2 2 0 1 1 2.8-2.8l.1.1a1.7 1.7 0 0 0 1.9.3h.1a1.7 1.7 0 0 0 1-1.5V3a2 2 0 1 1 4 0v.1a1.7 1.7 0 0 0 1 1.5 1.7 1.7 0 0 0 1.9-.3l.1-.1a2 2 0 1 1 2.8 2.8l-.1.1a1.7 1.7 0 0 0-.3 1.9v.1a1.7 1.7 0 0 0 1.5 1H21a2 2 0 1 1 0 4h-.1a1.7 1.7 0 0 0-1.5 1Z" />
-        </svg>
-    }
-}
-
-fn icon_edit() -> Html {
-    html! {
-        <svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2">
-            <path d="M12 20h9" />
-            <path d="M16.5 3.5a2.1 2.1 0 0 1 3 3L7 19l-4 1 1-4Z" />
         </svg>
     }
 }
@@ -172,14 +191,39 @@ fn icon_check() -> Html {
     }
 }
 
+fn icon_cloud() -> Html {
+    html! {
+        <svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2">
+            <path d="M17.5 19H9a5 5 0 0 1-.8-9.9A6 6 0 0 1 19.5 11a4 4 0 0 1-2 8Z" />
+            <path d="M12 12v6m0-6-2.5 2.5M12 12l2.5 2.5" />
+        </svg>
+    }
+}
+
+const APPS_SCRIPT_SNIPPET: &str = r#"function doPost(e) {
+  var sheet = SpreadsheetApp.getActiveSpreadsheet().getActiveSheet();
+  if (sheet.getLastRow() === 0) {
+    sheet.appendRow(["Mã đơn","Ngày lên đơn","Ngày trả đơn","Giờ trả đơn","Thời gian tạo","Tên khách hàng","SĐT","Danh sách món","Giảm giá","Tổng tiền","Trạng thái","Ghi chú","Cửa hàng"]);
+    sheet.getRange(1,1,1,13).setFontWeight("bold");
+  }
+  var data = JSON.parse((e && e.postData && e.postData.contents) || "{}");
+  sheet.appendRow([
+    data.code || "", data.order_date || "", data.delivery_date || "", data.delivery_time || "",
+    data.created_at || "", data.customer_name || "", data.customer_phone || "",
+    data.items_text || "", data.discount || 0, data.total || 0,
+    data.status || "", data.note || "", data.shop_name || ""
+  ]);
+  return ContentService.createTextOutput(JSON.stringify({ok: true})).setMimeType(ContentService.MimeType.JSON);
+}"#;
+
 #[function_component(App)]
 fn app() -> Html {
     let data = use_state(load_initial_data);
     let active_tab = use_state(|| Tab::Home);
-    let order_mode = use_state(|| OrderViewMode::List);
+    let home_view = use_state(|| HomeOrderView::Create);
     let banner = use_state(|| Option::<BannerMessage>::None);
 
-    // Menu (Món ăn) search + modal form state
+    // Menu (Món ăn) & Chỉnh sửa món ăn state
     let menu_search = use_state(String::new);
     let menu_cat_filter = use_state(|| "Tất cả".to_string());
     let show_product_modal = use_state(|| false);
@@ -190,12 +234,15 @@ fn app() -> Html {
     let prod_stock = use_state(|| "20".to_string());
     let prod_unit = use_state(|| "đòn".to_string());
 
-    // POS (Tạo đơn mới) state
+    // POS (Trang chủ -> Tạo đơn khách) state
     let pos_search = use_state(String::new);
     let pos_cat_filter = use_state(|| "Tất cả".to_string());
     let cart = use_state(Vec::<CartItem>::new);
     let customer_name = use_state(String::new);
     let customer_phone = use_state(String::new);
+    let order_date_input = use_state(today_str);
+    let delivery_date_input = use_state(today_str);
+    let delivery_time_input = use_state(|| "17:00".to_string());
     let discount_input = use_state(|| "0".to_string());
     let order_note = use_state(String::new);
     let order_status_select = use_state(|| OrderStatus::Paid);
@@ -211,6 +258,7 @@ fn app() -> Html {
     let set_phone = use_state(|| data.settings.phone.clone());
     let set_address = use_state(|| data.settings.address.clone());
     let set_footer = use_state(|| data.settings.footer_note.clone());
+    let set_sheet_url = use_state(|| data.settings.google_sheet_webhook_url.clone());
 
     let set_msg = {
         let banner = banner.clone();
@@ -300,11 +348,13 @@ fn app() -> Html {
         let cart = cart.clone();
         let customer_name = customer_name.clone();
         let customer_phone = customer_phone.clone();
+        let order_date_input = order_date_input.clone();
+        let delivery_date_input = delivery_date_input.clone();
+        let delivery_time_input = delivery_time_input.clone();
         let discount_input = discount_input.clone();
         let order_note = order_note.clone();
         let order_status_select = order_status_select.clone();
         let receipt_order = receipt_order.clone();
-        let order_mode = order_mode.clone();
         let update_and_save = update_and_save.clone();
         let set_msg = set_msg.clone();
 
@@ -320,17 +370,29 @@ fn app() -> Html {
                 discount,
                 *order_status_select,
                 now_str(),
+                (*order_date_input).clone(),
+                (*delivery_date_input).clone(),
+                (*delivery_time_input).clone(),
             ) {
                 Ok(order) => {
+                    let sheet_url = next_data.settings.google_sheet_webhook_url.clone();
+                    let shop_name = next_data.settings.shop_name.clone();
                     update_and_save(next_data);
                     cart.set(vec![]);
                     customer_name.set(String::new());
                     customer_phone.set(String::new());
                     discount_input.set("0".to_string());
                     order_note.set(String::new());
-                    order_mode.set(OrderViewMode::List);
                     receipt_order.set(Some(order.clone()));
-                    set_msg(false, format!("Đã tạo đơn {} thành công!", order.code));
+
+                    if !sheet_url.trim().is_empty() {
+                        match sync_order_to_sheet(&sheet_url, &order, &shop_name) {
+                            Ok(()) => set_msg(false, format!("Đã tạo đơn {} và tự động đẩy về Google Sheet!", order.code)),
+                            Err(err) => set_msg(true, format!("Đã tạo đơn {}, nhưng gửi Sheet lỗi: {}", order.code, err)),
+                        }
+                    } else {
+                        set_msg(false, format!("Đã tạo đơn {} thành công! (Chưa gắn link Google Sheet ở mục Cài đặt)", order.code));
+                    }
                 }
                 Err(err) => set_msg(true, err),
             }
@@ -405,6 +467,7 @@ fn app() -> Html {
         let set_phone = set_phone.clone();
         let set_address = set_address.clone();
         let set_footer = set_footer.clone();
+        let set_sheet_url = set_sheet_url.clone();
         let update_and_save = update_and_save.clone();
         let set_msg = set_msg.clone();
 
@@ -425,9 +488,32 @@ fn app() -> Html {
                 phone: set_phone.trim().to_string(),
                 address: set_address.trim().to_string(),
                 footer_note: set_footer.trim().to_string(),
+                google_sheet_webhook_url: set_sheet_url.trim().to_string(),
             };
             update_and_save(next_data);
-            set_msg(false, "Đã lưu cài đặt cửa hàng!".to_string());
+            set_msg(false, "Đã lưu cài đặt cửa hàng & kết nối Google Sheet!".to_string());
+        })
+    };
+
+    let on_test_sheet = {
+        let data = data.clone();
+        let set_sheet_url = set_sheet_url.clone();
+        let update_and_save = update_and_save.clone();
+        let set_msg = set_msg.clone();
+        Callback::from(move |_| {
+            let url = set_sheet_url.trim().to_string();
+            if url.is_empty() {
+                set_msg(true, "Hãy dán Google Apps Script Web App URL vào ô trước khi kiểm tra.".to_string());
+                return;
+            }
+            let mut next_data = (*data).clone();
+            next_data.settings.google_sheet_webhook_url = url.clone();
+            let shop_name = next_data.settings.shop_name.clone();
+            update_and_save(next_data);
+            match test_sheet_ping(&url, &shop_name) {
+                Ok(()) => set_msg(false, "Đã lưu link và gửi dòng kiểm tra TEST-KET-NOI sang Google Sheet!".to_string()),
+                Err(err) => set_msg(true, err),
+            }
         })
     };
 
@@ -453,6 +539,7 @@ fn app() -> Html {
         let set_phone = set_phone.clone();
         let set_address = set_address.clone();
         let set_footer = set_footer.clone();
+        let set_sheet_url = set_sheet_url.clone();
         let set_msg = set_msg.clone();
 
         Callback::from(move |e: Event| {
@@ -471,6 +558,7 @@ fn app() -> Html {
             let set_phone = set_phone.clone();
             let set_address = set_address.clone();
             let set_footer = set_footer.clone();
+            let set_sheet_url = set_sheet_url.clone();
             let set_msg = set_msg.clone();
 
             let onload = wasm_bindgen::closure::Closure::wrap(Box::new(move |_: ProgressEvent| {
@@ -483,6 +571,7 @@ fn app() -> Html {
                                 set_phone.set(parsed.settings.phone.clone());
                                 set_address.set(parsed.settings.address.clone());
                                 set_footer.set(parsed.settings.footer_note.clone());
+                                set_sheet_url.set(parsed.settings.google_sheet_webhook_url.clone());
                                 update_and_save(parsed);
                                 set_msg(false, "Đã khôi phục dữ liệu từ file JSON!".to_string());
                             }
@@ -507,6 +596,7 @@ fn app() -> Html {
         let set_phone = set_phone.clone();
         let set_address = set_address.clone();
         let set_footer = set_footer.clone();
+        let set_sheet_url = set_sheet_url.clone();
         let set_msg = set_msg.clone();
         Callback::from(move |_| {
             let seeded = AppData::default_seeded();
@@ -515,12 +605,12 @@ fn app() -> Html {
             set_phone.set(seeded.settings.phone.clone());
             set_address.set(seeded.settings.address.clone());
             set_footer.set(seeded.settings.footer_note.clone());
+            set_sheet_url.set(seeded.settings.google_sheet_webhook_url.clone());
             update_and_save(seeded);
             cart.set(vec![]);
             set_msg(false, "Đã khôi phục dữ liệu mẫu ban đầu.".to_string());
         })
     };
-
     let open_add_product_modal = {
         let show_product_modal = show_product_modal.clone();
         let editing_product_id = editing_product_id.clone();
@@ -543,12 +633,15 @@ fn app() -> Html {
     let low_stock = data.low_stock_products(5);
     let top_products = data.top_selling_products();
     let header_subtitle = match *active_tab {
-        Tab::Home => "Tổng quan tình hình kinh doanh, đơn mới và tồn kho",
-        Tab::Menu => "Quản lý danh sách bánh tét, giá bán và số lượng trong kho",
-        Tab::Orders => "Tạo đơn mới nhanh chóng và theo dõi đơn hàng của khách",
+        Tab::Home => "Đơn khách: Lên đơn nhanh, hẹn ngày giờ trả đơn & tự động lưu Google Sheet",
+        Tab::Menu => "Thực đơn bánh tét hiện có tại cửa hàng",
+        Tab::EditMenu => "Thêm món ăn mới, bỏ món hoặc chỉnh sửa giá bán và tồn kho",
         Tab::Reports => "Thống kê doanh thu và mặt hàng bán chạy nhất",
-        Tab::Settings => "Thiết lập thông tin tiệm, hóa đơn và sao lưu dữ liệu",
+        Tab::Settings => "Thiết lập cửa hàng, kết nối Google Sheet và sao lưu dữ liệu",
     };
+
+    let sheet_connected = !data.settings.google_sheet_webhook_url.trim().is_empty();
+
     html! {
         <div class="admin-layout">
             <aside class="sidebar no-print">
@@ -577,11 +670,11 @@ fn app() -> Html {
                             <span>{"Món ăn"}</span>
                         </button>
                         <button
-                            class={classes!("nav-item", (*active_tab == Tab::Orders).then_some("active"))}
-                            onclick={let active_tab = active_tab.clone(); move |_| active_tab.set(Tab::Orders)}
+                            class={classes!("nav-item", (*active_tab == Tab::EditMenu).then_some("active"))}
+                            onclick={let active_tab = active_tab.clone(); move |_| active_tab.set(Tab::EditMenu)}
                         >
-                            {icon_orders()}
-                            <span>{"Đơn khách"}</span>
+                            {icon_edit_menu()}
+                            <span>{"Chỉnh sửa món ăn"}</span>
                         </button>
                         <button
                             class={classes!("nav-item", (*active_tab == Tab::Reports).then_some("active"))}
@@ -604,7 +697,7 @@ fn app() -> Html {
                     <div class="user-avatar">{"QT"}</div>
                     <div class="user-meta">
                         <strong>{&data.settings.owner_name}</strong>
-                        <span>{"Quản trị tiệm"}</span>
+                        <span>{if sheet_connected { "Đã nối Google Sheet" } else { "Chưa nối Sheet" }}</span>
                     </div>
                 </div>
             </aside>
@@ -636,273 +729,31 @@ fn app() -> Html {
 
                     {
                         match *active_tab {
+                            // TRANG CHỦ = PHẦN ĐƠN KHÁCH (Tạo đơn mới + Danh sách đơn)
                             Tab::Home => html! {
-                                <div class="stack">
-                                    <div class="kpi-grid">
-                                        <div class="kpi-card">
-                                            <div class="kpi-label">{"Doanh Thu Đã Thu"}</div>
-                                            <div class="kpi-value">{format_vnd(data.total_revenue())}</div>
-                                        </div>
-                                        <div class="kpi-card gold-accent">
-                                            <div class="kpi-label">{"Đơn Đã Thanh Toán"}</div>
-                                            <div class="kpi-value">{data.total_orders_paid()}</div>
-                                        </div>
-                                        <div class="kpi-card">
-                                            <div class="kpi-label">{"Tổng Món Ăn Đang Bán"}</div>
-                                            <div class="kpi-value">{data.products.len()}</div>
-                                        </div>
-                                        <div class="kpi-card gold-accent">
-                                            <div class="kpi-label">{"Món Sắp Hết (≤ 5)"}</div>
-                                            <div class="kpi-value" style="color: var(--danger);">{low_stock.len()}</div>
-                                        </div>
-                                    </div>
-
-                                    <section class="panel-card">
-                                        <div class="panel-header">
-                                            <div class="panel-title-wrap">
-                                                <div class="panel-icon">{icon_orders()}</div>
-                                                <div>
-                                                    <h3>{"Đơn Khách Gần Đây"}</h3>
-                                                    <p>{"Theo dõi nhanh các đơn vừa lên tại cửa hàng"}</p>
-                                                </div>
-                                            </div>
-                                            <div class="panel-actions">
-                                                <button
-                                                    class="btn btn-gold"
-                                                    onclick={
-                                                        let active_tab = active_tab.clone();
-                                                        let order_mode = order_mode.clone();
-                                                        move |_| {
-                                                            order_mode.set(OrderViewMode::Create);
-                                                            active_tab.set(Tab::Orders);
-                                                        }
-                                                    }
-                                                >
-                                                    {"+ Tạo Đơn Nhanh"}
-                                                </button>
-                                                <button
-                                                    class="btn btn-green"
-                                                    onclick={
-                                                        let active_tab = active_tab.clone();
-                                                        move |_| active_tab.set(Tab::Menu)
-                                                    }
-                                                >
-                                                    {"Xem Món Ăn"}
-                                                </button>
-                                            </div>
-                                        </div>
-
-                                        {
-                                            if data.orders.is_empty() {
-                                                html! { <div class="empty-state">{"Chưa có đơn hàng nào. Nhấn '+ Tạo Đơn Nhanh' để bắt đầu bán hàng."}</div> }
-                                            } else {
-                                                html! {
-                                                    <div class="table-wrap">
-                                                        <table>
-                                                            <thead>
-                                                                <tr>
-                                                                    <th>{"Mã đơn"}</th>
-                                                                    <th>{"Khách hàng"}</th>
-                                                                    <th>{"Thời gian"}</th>
-                                                                    <th>{"Tổng tiền"}</th>
-                                                                    <th>{"Trạng thái"}</th>
-                                                                </tr>
-                                                            </thead>
-                                                            <tbody>
-                                                                {
-                                                                    for data.orders.iter().take(6).map(|ord| {
-                                                                        let pill = match ord.status {
-                                                                            OrderStatus::Paid => "pill pill-green",
-                                                                            OrderStatus::Pending => "pill pill-gold",
-                                                                            OrderStatus::Cancelled => "pill pill-red",
-                                                                        };
-                                                                        html! {
-                                                                            <tr>
-                                                                                <td><strong>{&ord.code}</strong></td>
-                                                                                <td>{&ord.customer_name}</td>
-                                                                                <td>{&ord.created_at}</td>
-                                                                                <td><strong>{format_vnd(ord.total)}</strong></td>
-                                                                                <td><span class={pill}>{ord.status.label()}</span></td>
-                                                                            </tr>
-                                                                        }
-                                                                    })
-                                                                }
-                                                            </tbody>
-                                                        </table>
-                                                    </div>
-                                                }
-                                            }
-                                        }
-                                    </section>
-                                </div>
-                            },
-
-                            Tab::Menu => {
-                                let mq = menu_search.trim().to_lowercase();
-                                let filtered: Vec<Product> = data
-                                    .products
-                                    .iter()
-                                    .filter(|p| {
-                                        let match_cat = *menu_cat_filter == "Tất cả" || p.category == *menu_cat_filter;
-                                        let match_q = mq.is_empty()
-                                            || p.name.to_lowercase().contains(&mq)
-                                            || p.category.to_lowercase().contains(&mq);
-                                        match_cat && match_q
-                                    })
-                                    .cloned()
-                                    .collect();
-
-                                html! {
-                                    <section class="panel-card">
-                                        <div class="panel-header">
-                                            <div class="panel-title-wrap">
-                                                <div class="panel-icon">{icon_food()}</div>
-                                                <div>
-                                                    <h3>{"Danh Sách Món Ăn"}</h3>
-                                                    <p>{"Quản lý các loại bánh tét, combo, giá bán và tồn kho"}</p>
-                                                </div>
-                                            </div>
-                                            <div class="panel-actions">
-                                                <button class="btn btn-gold" onclick={open_add_product_modal}>
-                                                    {"+ Thêm Món Mới"}
-                                                </button>
-                                            </div>
-                                        </div>
-
-                                        <div class="toolbar">
-                                            <input
-                                                class="input"
-                                                type="text"
-                                                placeholder="Tìm tên bánh tét, combo..."
-                                                value={(*menu_search).clone()}
-                                                oninput={let menu_search = menu_search.clone(); move |e: InputEvent| menu_search.set(input_value(&e))}
-                                            />
-                                            <select
-                                                class="select"
-                                                onchange={let menu_cat_filter = menu_cat_filter.clone(); move |e: Event| menu_cat_filter.set(select_value(&e))}
-                                            >
-                                                {
-                                                    for categories.iter().map(|c| html! {
-                                                        <option value={c.clone()} selected={*menu_cat_filter == *c}>{c}</option>
-                                                    })
-                                                }
-                                            </select>
-                                        </div>
-
-                                        <div class="table-wrap">
-                                            <table>
-                                                <thead>
-                                                    <tr>
-                                                        <th>{"Món ăn"}</th>
-                                                        <th>{"Phân loại"}</th>
-                                                        <th>{"Giá bán"}</th>
-                                                        <th>{"Tồn kho"}</th>
-                                                        <th>{"Thao tác"}</th>
-                                                    </tr>
-                                                </thead>
-                                                <tbody>
-                                                    {
-                                                        for filtered.iter().map(|p| {
-                                                            let p_edit = p.clone();
-                                                            let pid = p.id;
-                                                            let show_product_modal = show_product_modal.clone();
-                                                            let editing_product_id = editing_product_id.clone();
-                                                            let prod_name = prod_name.clone();
-                                                            let prod_category = prod_category.clone();
-                                                            let prod_price = prod_price.clone();
-                                                            let prod_stock = prod_stock.clone();
-                                                            let prod_unit = prod_unit.clone();
-                                                            let data_del = data.clone();
-                                                            let update_del = update_and_save.clone();
-                                                            let msg_del = set_msg.clone();
-
-                                                            let initials: String = p.name.chars().take(2).collect();
-                                                            let stock_pill = if p.stock == 0 {
-                                                                "pill pill-red"
-                                                            } else if p.stock <= 5 {
-                                                                "pill pill-gold"
-                                                            } else {
-                                                                "pill pill-green"
-                                                            };
-
-                                                            html! {
-                                                                <tr>
-                                                                    <td>
-                                                                        <div class="item-cell">
-                                                                            <div class="item-thumb">{initials}</div>
-                                                                            <div>
-                                                                                <strong>{&p.name}</strong>
-                                                                                <div class="item-sub">{format!("Mã: BT-{:03}", p.id)}</div>
-                                                                            </div>
-                                                                        </div>
-                                                                    </td>
-                                                                    <td><span class="pill pill-green">{&p.category}</span></td>
-                                                                    <td><strong>{format_vnd(p.price)}</strong></td>
-                                                                    <td><span class={stock_pill}>{format!("{} {}", p.stock, p.unit)}</span></td>
-                                                                    <td>
-                                                                        <div class="icon-actions">
-                                                                            <button
-                                                                                class="circle-btn edit"
-                                                                                title="Sửa món"
-                                                                                onclick={move |_| {
-                                                                                    editing_product_id.set(Some(p_edit.id));
-                                                                                    prod_name.set(p_edit.name.clone());
-                                                                                    prod_category.set(p_edit.category.clone());
-                                                                                    prod_price.set(p_edit.price.to_string());
-                                                                                    prod_stock.set(p_edit.stock.to_string());
-                                                                                    prod_unit.set(p_edit.unit.clone());
-                                                                                    show_product_modal.set(true);
-                                                                                }}
-                                                                            >
-                                                                                {icon_edit()}
-                                                                            </button>
-                                                                            <button
-                                                                                class="circle-btn delete"
-                                                                                title="Xóa món"
-                                                                                onclick={move |_| {
-                                                                                    let mut next = (*data_del).clone();
-                                                                                    next.delete_product(pid);
-                                                                                    update_del(next);
-                                                                                    msg_del(false, "Đã xóa món ăn khỏi danh sách.".to_string());
-                                                                                }}
-                                                                            >
-                                                                                {icon_trash()}
-                                                                            </button>
-                                                                        </div>
-                                                                    </td>
-                                                                </tr>
-                                                            }
-                                                        })
-                                                    }
-                                                </tbody>
-                                            </table>
-                                        </div>
-                                    </section>
-                                }
-                            }
-
-                            Tab::Orders => html! {
                                 <section class="panel-card">
                                     <div class="panel-header">
                                         <div class="panel-title-wrap">
-                                            <div class="panel-icon">{icon_orders()}</div>
+                                            <div class="panel-icon">{icon_home()}</div>
                                             <div>
                                                 <h3>
-                                                    {if *order_mode == OrderViewMode::Create { "Tạo Đơn Khách Mới" } else { "Danh Sách Đơn Khách" }}
+                                                    {if *home_view == HomeOrderView::Create { "Đơn Khách · Tạo Đơn Mới" } else { "Đơn Khách · Danh Sách Đơn" }}
                                                 </h3>
-                                                <p>{"Lên đơn bán tại quầy, thu tiền và xuất hóa đơn cho khách"}</p>
+                                                <p>
+                                                    {if sheet_connected { "Đã kết nối Google Sheet · Đơn mới sẽ tự động lưu về Sheet" } else { "Vào Cài đặt để gắn link Google Sheet tự động lưu đơn" }}
+                                                </p>
                                             </div>
                                         </div>
                                         <div class="panel-actions">
                                             <button
-                                                class={classes!("btn", if *order_mode == OrderViewMode::List { "btn-green" } else { "btn-outline" })}
-                                                onclick={let order_mode = order_mode.clone(); move |_| order_mode.set(OrderViewMode::List)}
+                                                class={classes!("btn", if *home_view == HomeOrderView::List { "btn-green" } else { "btn-outline" })}
+                                                onclick={let home_view = home_view.clone(); move |_| home_view.set(HomeOrderView::List)}
                                             >
                                                 {format!("Danh Sách Đơn ({})", data.orders.len())}
                                             </button>
                                             <button
-                                                class={classes!("btn", if *order_mode == OrderViewMode::Create { "btn-gold" } else { "btn-gold" })}
-                                                onclick={let order_mode = order_mode.clone(); move |_| order_mode.set(OrderViewMode::Create)}
+                                                class="btn btn-gold"
+                                                onclick={let home_view = home_view.clone(); move |_| home_view.set(HomeOrderView::Create)}
                                             >
                                                 {"+ Tạo Đơn Mới"}
                                             </button>
@@ -910,7 +761,7 @@ fn app() -> Html {
                                     </div>
 
                                     {
-                                        if *order_mode == OrderViewMode::Create {
+                                        if *home_view == HomeOrderView::Create {
                                             let pq = pos_search.trim().to_lowercase();
                                             let pos_items: Vec<Product> = data
                                                 .products
@@ -1025,6 +876,7 @@ fn app() -> Html {
                                                                 }
                                                             }
                                                         }
+
                                                         <form onsubmit={on_checkout}>
                                                             <div class="form-grid">
                                                                 <div class="field">
@@ -1036,6 +888,22 @@ fn app() -> Html {
                                                                     <input class="input" type="text" placeholder="09xx..." value={(*customer_phone).clone()} oninput={let customer_phone = customer_phone.clone(); move |e: InputEvent| customer_phone.set(input_value(&e))} />
                                                                 </div>
                                                             </div>
+
+                                                            <div class="form-grid">
+                                                                <div class="field">
+                                                                    <label>{"Ngày khách lên đơn"}</label>
+                                                                    <input class="input" type="date" value={(*order_date_input).clone()} onchange={let order_date_input = order_date_input.clone(); move |e: Event| order_date_input.set(change_input_value(&e))} />
+                                                                </div>
+                                                                <div class="field">
+                                                                    <label>{"Ngày trả đơn"}</label>
+                                                                    <input class="input" type="date" value={(*delivery_date_input).clone()} onchange={let delivery_date_input = delivery_date_input.clone(); move |e: Event| delivery_date_input.set(change_input_value(&e))} />
+                                                                </div>
+                                                                <div class="field">
+                                                                    <label>{"Giờ trả đơn"}</label>
+                                                                    <input class="input" type="time" value={(*delivery_time_input).clone()} onchange={let delivery_time_input = delivery_time_input.clone(); move |e: Event| delivery_time_input.set(change_input_value(&e))} />
+                                                                </div>
+                                                            </div>
+
                                                             <div class="form-grid">
                                                                 <div class="field">
                                                                     <label>{"Giảm giá (VNĐ)"}</label>
@@ -1052,8 +920,8 @@ fn app() -> Html {
                                                                 </div>
                                                             </div>
                                                             <div class="field" style="margin-bottom:10px;">
-                                                                <label>{"Ghi chú"}</label>
-                                                                <textarea class="textarea" rows="2" placeholder="Ví dụ: Giao 17h..." value={(*order_note).clone()} oninput={let order_note = order_note.clone(); move |e: InputEvent| order_note.set(textarea_value(&e))} />
+                                                                <label>{"Ghi chú giao / nhận"}</label>
+                                                                <textarea class="textarea" rows="2" placeholder="Ví dụ: Cắt sẵn, giao tận nơi..." value={(*order_note).clone()} oninput={let order_note = order_note.clone(); move |e: InputEvent| order_note.set(textarea_value(&e))} />
                                                             </div>
                                                             <div class="summary-box">
                                                                 <div class="summary-row"><span>{"Tạm tính"}</span><span>{format_vnd(subtotal)}</span></div>
@@ -1061,7 +929,7 @@ fn app() -> Html {
                                                                 <div class="summary-row total"><span>{"Thành tiền"}</span><span>{format_vnd(final_total)}</span></div>
                                                             </div>
                                                             <button type="submit" class="btn btn-gold" style="width:100%; margin-top:12px;" disabled={cart.is_empty()}>
-                                                                {"Hoàn Tất & In Hóa Đơn"}
+                                                                {"Hoàn Tất & Lưu Đơn"}
                                                             </button>
                                                         </form>
                                                     </aside>
@@ -1120,7 +988,7 @@ fn app() -> Html {
                                                                             <tr>
                                                                                 <th>{"Khách hàng"}</th>
                                                                                 <th>{"Món đã đặt"}</th>
-                                                                                <th>{"Số điện thoại"}</th>
+                                                                                <th>{"Ngày lên / Trả đơn"}</th>
                                                                                 <th>{"Tổng tiền"}</th>
                                                                                 <th>{"Trạng thái"}</th>
                                                                                 <th>{"Thao tác"}</th>
@@ -1131,6 +999,7 @@ fn app() -> Html {
                                                                                 for filtered_orders.iter().map(|ord| {
                                                                                     let oid = ord.id;
                                                                                     let ord_print = ord.clone();
+                                                                                    let ord_sync = ord.clone();
                                                                                     let receipt_order = receipt_order.clone();
                                                                                     let data_paid = data.clone();
                                                                                     let update_paid = update_and_save.clone();
@@ -1138,6 +1007,9 @@ fn app() -> Html {
                                                                                     let data_cancel = data.clone();
                                                                                     let update_cancel = update_and_save.clone();
                                                                                     let msg_cancel = set_msg.clone();
+                                                                                    let msg_sync = set_msg.clone();
+                                                                                    let sheet_url = data.settings.google_sheet_webhook_url.clone();
+                                                                                    let shop_name = data.settings.shop_name.clone();
 
                                                                                     let pill = match ord.status {
                                                                                         OrderStatus::Paid => "pill pill-green",
@@ -1152,6 +1024,14 @@ fn app() -> Html {
                                                                                         .join(", ");
                                                                                     let initials: String = ord.customer_name.chars().take(2).collect();
 
+                                                                                    let order_day = if ord.order_date.is_empty() { &ord.created_at } else { &ord.order_date };
+                                                                                    let return_info = match (ord.delivery_date.is_empty(), ord.delivery_time.is_empty()) {
+                                                                                        (false, false) => format!("Trả: {} lúc {}", ord.delivery_date, ord.delivery_time),
+                                                                                        (false, true) => format!("Trả: {}", ord.delivery_date),
+                                                                                        (true, false) => format!("Trả lúc {}", ord.delivery_time),
+                                                                                        (true, true) => "Giao ngay".to_string(),
+                                                                                    };
+
                                                                                     html! {
                                                                                         <tr>
                                                                                             <td>
@@ -1159,15 +1039,16 @@ fn app() -> Html {
                                                                                                     <div class="item-thumb">{initials}</div>
                                                                                                     <div>
                                                                                                         <strong>{&ord.customer_name}</strong>
-                                                                                                        <div class="item-sub">{format!("{} · {}", ord.code, ord.created_at)}</div>
+                                                                                                        <div class="item-sub">
+                                                                                                            {if ord.customer_phone.is_empty() { ord.code.clone() } else { format!("{} · {}", ord.code, ord.customer_phone) }}
+                                                                                                        </div>
                                                                                                     </div>
                                                                                                 </div>
                                                                                             </td>
-                                                                                            <td style="max-width: 260px;">{items_summary}</td>
+                                                                                            <td style="max-width: 240px;">{items_summary}</td>
                                                                                             <td>
-                                                                                                <span class="pill pill-muted">
-                                                                                                    {if ord.customer_phone.is_empty() { "Khách lẻ" } else { ord.customer_phone.as_str() }}
-                                                                                                </span>
+                                                                                                <div><strong>{format!("Lên: {}", order_day)}</strong></div>
+                                                                                                <div class="item-sub">{return_info}</div>
                                                                                             </td>
                                                                                             <td><strong>{format_vnd(ord.total)}</strong></td>
                                                                                             <td><span class={pill}>{ord.status.label()}</span></td>
@@ -1176,6 +1057,22 @@ fn app() -> Html {
                                                                                                     <button class="circle-btn gold" title="Xem / In hóa đơn" onclick={move |_| receipt_order.set(Some(ord_print.clone()))}>
                                                                                                         {icon_print()}
                                                                                                     </button>
+                                                                                                    {
+                                                                                                        if !sheet_url.trim().is_empty() {
+                                                                                                            html! {
+                                                                                                                <button class="circle-btn edit" title="Đẩy đơn lên Google Sheet" onclick={move |_| {
+                                                                                                                    match sync_order_to_sheet(&sheet_url, &ord_sync, &shop_name) {
+                                                                                                                        Ok(()) => msg_sync(false, format!("Đã đẩy đơn {} lên Google Sheet!", ord_sync.code)),
+                                                                                                                        Err(e) => msg_sync(true, e),
+                                                                                                                    }
+                                                                                                                }}>
+                                                                                                                    {icon_cloud()}
+                                                                                                                </button>
+                                                                                                            }
+                                                                                                        } else {
+                                                                                                            html! {}
+                                                                                                        }
+                                                                                                    }
                                                                                                     {
                                                                                                         if ord.status == OrderStatus::Pending {
                                                                                                             html! {
@@ -1234,6 +1131,207 @@ fn app() -> Html {
                                     }
                                 </section>
                             },
+
+                            // MÓN ĂN: Xem thực đơn & giá bán nhanh
+                            Tab::Menu => html! {
+                                <section class="panel-card">
+                                    <div class="panel-header">
+                                        <div class="panel-title-wrap">
+                                            <div class="panel-icon">{icon_food()}</div>
+                                            <div>
+                                                <h3>{"Thực Đơn Món Ăn Hiện Có"}</h3>
+                                                <p>{"Xem nhanh các loại bánh tét đang mở bán tại tiệm"}</p>
+                                            </div>
+                                        </div>
+                                        <div class="panel-actions">
+                                            <button
+                                                class="btn btn-gold"
+                                                onclick={let active_tab = active_tab.clone(); move |_| active_tab.set(Tab::EditMenu)}
+                                            >
+                                                {"Chỉnh Sửa Món Ăn"}
+                                            </button>
+                                            <button
+                                                class="btn btn-green"
+                                                onclick={
+                                                    let active_tab = active_tab.clone();
+                                                    let home_view = home_view.clone();
+                                                    move |_| {
+                                                        home_view.set(HomeOrderView::Create);
+                                                        active_tab.set(Tab::Home);
+                                                    }
+                                                }
+                                            >
+                                                {"+ Lên Đơn Ngay"}
+                                            </button>
+                                        </div>
+                                    </div>
+
+                                    <div class="product-grid">
+                                        {
+                                            for data.products.iter().map(|p| {
+                                                let out = p.stock == 0;
+                                                html! {
+                                                    <div class={classes!("product-card", out.then_some("out-of-stock"))}>
+                                                        <div>
+                                                            <span class="pill pill-green">{&p.category}</span>
+                                                            <div class="product-name">{&p.name}</div>
+                                                        </div>
+                                                        <div class="product-meta">
+                                                            <span class="product-price">{format_vnd(p.price)}</span>
+                                                            <span>{format!("Còn: {} {}", p.stock, p.unit)}</span>
+                                                        </div>
+                                                    </div>
+                                                }
+                                            })
+                                        }
+                                    </div>
+                                </section>
+                            },
+
+                            // CHỈNH SỬA MÓN ĂN (thay cho vị trí Đơn khách cũ): Thêm, bỏ món, chỉnh giá
+                            Tab::EditMenu => {
+                                let mq = menu_search.trim().to_lowercase();
+                                let filtered: Vec<Product> = data
+                                    .products
+                                    .iter()
+                                    .filter(|p| {
+                                        let match_cat = *menu_cat_filter == "Tất cả" || p.category == *menu_cat_filter;
+                                        let match_q = mq.is_empty()
+                                            || p.name.to_lowercase().contains(&mq)
+                                            || p.category.to_lowercase().contains(&mq);
+                                        match_cat && match_q
+                                    })
+                                    .cloned()
+                                    .collect();
+
+                                html! {
+                                    <section class="panel-card">
+                                        <div class="panel-header">
+                                            <div class="panel-title-wrap">
+                                                <div class="panel-icon">{icon_edit_menu()}</div>
+                                                <div>
+                                                    <h3>{"Chỉnh Sửa Món Ăn"}</h3>
+                                                    <p>{"Tự thêm món ăn mới, bỏ món hoặc chỉnh sửa giá bán & tồn kho"}</p>
+                                                </div>
+                                            </div>
+                                            <div class="panel-actions">
+                                                <button class="btn btn-gold" onclick={open_add_product_modal}>
+                                                    {"+ Thêm Món Mới"}
+                                                </button>
+                                            </div>
+                                        </div>
+
+                                        <div class="toolbar">
+                                            <input
+                                                class="input"
+                                                type="text"
+                                                placeholder="Tìm tên món ăn để chỉnh giá hoặc xóa..."
+                                                value={(*menu_search).clone()}
+                                                oninput={let menu_search = menu_search.clone(); move |e: InputEvent| menu_search.set(input_value(&e))}
+                                            />
+                                            <select
+                                                class="select"
+                                                onchange={let menu_cat_filter = menu_cat_filter.clone(); move |e: Event| menu_cat_filter.set(select_value(&e))}
+                                            >
+                                                {
+                                                    for categories.iter().map(|c| html! {
+                                                        <option value={c.clone()} selected={*menu_cat_filter == *c}>{c}</option>
+                                                    })
+                                                }
+                                            </select>
+                                        </div>
+
+                                        <div class="table-wrap">
+                                            <table>
+                                                <thead>
+                                                    <tr>
+                                                        <th>{"Món ăn"}</th>
+                                                        <th>{"Phân loại"}</th>
+                                                        <th>{"Giá bán"}</th>
+                                                        <th>{"Tồn kho"}</th>
+                                                        <th>{"Thao tác"}</th>
+                                                    </tr>
+                                                </thead>
+                                                <tbody>
+                                                    {
+                                                        for filtered.iter().map(|p| {
+                                                            let p_edit = p.clone();
+                                                            let pid = p.id;
+                                                            let show_product_modal = show_product_modal.clone();
+                                                            let editing_product_id = editing_product_id.clone();
+                                                            let prod_name = prod_name.clone();
+                                                            let prod_category = prod_category.clone();
+                                                            let prod_price = prod_price.clone();
+                                                            let prod_stock = prod_stock.clone();
+                                                            let prod_unit = prod_unit.clone();
+                                                            let data_del = data.clone();
+                                                            let update_del = update_and_save.clone();
+                                                            let msg_del = set_msg.clone();
+
+                                                            let initials: String = p.name.chars().take(2).collect();
+                                                            let stock_pill = if p.stock == 0 {
+                                                                "pill pill-red"
+                                                            } else if p.stock <= 5 {
+                                                                "pill pill-gold"
+                                                            } else {
+                                                                "pill pill-green"
+                                                            };
+
+                                                            html! {
+                                                                <tr>
+                                                                    <td>
+                                                                        <div class="item-cell">
+                                                                            <div class="item-thumb">{initials}</div>
+                                                                            <div>
+                                                                                <strong>{&p.name}</strong>
+                                                                                <div class="item-sub">{format!("Mã: BT-{:03}", p.id)}</div>
+                                                                            </div>
+                                                                        </div>
+                                                                    </td>
+                                                                    <td><span class="pill pill-green">{&p.category}</span></td>
+                                                                    <td><strong>{format_vnd(p.price)}</strong></td>
+                                                                    <td><span class={stock_pill}>{format!("{} {}", p.stock, p.unit)}</span></td>
+                                                                    <td>
+                                                                        <div class="icon-actions">
+                                                                            <button
+                                                                                class="circle-btn edit"
+                                                                                title="Sửa món & giá"
+                                                                                onclick={move |_| {
+                                                                                    editing_product_id.set(Some(p_edit.id));
+                                                                                    prod_name.set(p_edit.name.clone());
+                                                                                    prod_category.set(p_edit.category.clone());
+                                                                                    prod_price.set(p_edit.price.to_string());
+                                                                                    prod_stock.set(p_edit.stock.to_string());
+                                                                                    prod_unit.set(p_edit.unit.clone());
+                                                                                    show_product_modal.set(true);
+                                                                                }}
+                                                                            >
+                                                                                {icon_edit_menu()}
+                                                                            </button>
+                                                                            <button
+                                                                                class="circle-btn delete"
+                                                                                title="Bỏ món"
+                                                                                onclick={move |_| {
+                                                                                    let mut next = (*data_del).clone();
+                                                                                    next.delete_product(pid);
+                                                                                    update_del(next);
+                                                                                    msg_del(false, "Đã bỏ món ăn khỏi thực đơn.".to_string());
+                                                                                }}
+                                                                            >
+                                                                                {icon_trash()}
+                                                                            </button>
+                                                                        </div>
+                                                                    </td>
+                                                                </tr>
+                                                            }
+                                                        })
+                                                    }
+                                                </tbody>
+                                            </table>
+                                        </div>
+                                    </section>
+                                }
+                            }
 
                             Tab::Reports => html! {
                                 <div class="stack">
@@ -1303,6 +1401,45 @@ fn app() -> Html {
 
                             Tab::Settings => html! {
                                 <div class="stack">
+                                    <section class="panel-card">
+                                        <div class="panel-header">
+                                            <div class="panel-title-wrap">
+                                                <div class="panel-icon">{icon_cloud()}</div>
+                                                <div>
+                                                    <h3>{"Kết Nối Google Sheet (Tự Động Lưu Đơn)"}</h3>
+                                                    <p>{"Mỗi khi khách đặt xong đơn, hệ thống tự động đẩy 1 dòng dữ liệu về Google Sheet của bạn"}</p>
+                                                </div>
+                                            </div>
+                                        </div>
+
+                                        <form onsubmit={on_save_settings.clone()}>
+                                            <div class="field" style="margin-bottom: 12px;">
+                                                <label>{"Google Apps Script Web App URL"}</label>
+                                                <input
+                                                    class="input"
+                                                    type="url"
+                                                    placeholder="https://script.google.com/macros/s/.../exec"
+                                                    value={(*set_sheet_url).clone()}
+                                                    oninput={let set_sheet_url = set_sheet_url.clone(); move |e: InputEvent| set_sheet_url.set(input_value(&e))}
+                                                />
+                                            </div>
+                                            <div class="panel-actions" style="margin-bottom: 16px;">
+                                                <button type="submit" class="btn btn-green">{"Lưu Kết Nối"}</button>
+                                                <button type="button" class="btn btn-gold" onclick={on_test_sheet}>
+                                                    {"Gửi Thử 1 Dòng Lên Sheet"}
+                                                </button>
+                                            </div>
+                                        </form>
+
+                                        <div style="background:#f6f9f7; border:1px solid var(--border); border-radius:12px; padding:14px;">
+                                            <strong style="font-size:0.9rem; color:var(--leaf-green);">{"Hướng dẫn lấy link trong 1 phút:"}</strong>
+                                            <p class="item-sub" style="margin:6px 0 8px;">
+                                                {"1. Mở file Google Sheet của bạn -> Tiện ích mở rộng -> Apps Script. 2. Dán đoạn code bên dưới vào và lưu. 3. Bấm Triển khai -> Ứng dụng web -> Quyền truy cập: Bất kỳ ai (Anyone). 4. Dán link /exec vào ô phía trên."}
+                                            </p>
+                                            <textarea class="textarea" rows="5" readonly=true value={APPS_SCRIPT_SNIPPET} />
+                                        </div>
+                                    </section>
+
                                     <section class="panel-card">
                                         <div class="panel-header">
                                             <div class="panel-title-wrap">
@@ -1376,7 +1513,7 @@ fn app() -> Html {
                                 <div class="panel-header" style="margin-bottom: 12px;">
                                     <div class="panel-title-wrap">
                                         <div>
-                                            <h3>{if editing_product_id.is_some() { "Chỉnh Sửa Món Ăn" } else { "Thêm Món Mới" }}</h3>
+                                            <h3>{if editing_product_id.is_some() { "Chỉnh Sửa Món Ăn & Giá" } else { "Thêm Món Mới" }}</h3>
                                             <p>{"Nhập thông tin bánh tét, giá bán và số lượng tồn"}</p>
                                         </div>
                                     </div>
@@ -1427,6 +1564,7 @@ fn app() -> Html {
             {
                 if let Some(order) = &*receipt_order {
                     let receipt_order = receipt_order.clone();
+                    let order_day = if order.order_date.is_empty() { &order.created_at } else { &order.order_date };
                     html! {
                         <div class="modal-backdrop">
                             <div class="modal-card receipt-printable">
@@ -1444,7 +1582,14 @@ fn app() -> Html {
 
                                 <div class="receipt-meta">
                                     <div>{format!("Mã đơn: {}", order.code)}</div>
-                                    <div>{format!("Ngày giờ: {}", order.created_at)}</div>
+                                    <div>{format!("Ngày lên đơn: {}", order_day)}</div>
+                                    {
+                                        if !order.delivery_date.is_empty() || !order.delivery_time.is_empty() {
+                                            html! { <div>{format!("Hẹn trả đơn: {} lúc {}", order.delivery_date, order.delivery_time)}</div> }
+                                        } else {
+                                            html! {}
+                                        }
+                                    }
                                     <div>{format!("Khách hàng: {}", order.customer_name)}</div>
                                     {if !order.customer_phone.is_empty() { html! { <div>{format!("SĐT: {}", order.customer_phone)}</div> } } else { html! {} }}
                                     {if !order.note.is_empty() { html! { <div>{format!("Ghi chú: {}", order.note)}</div> } } else { html! {} }}
