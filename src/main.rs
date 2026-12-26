@@ -1091,15 +1091,15 @@ fn app() -> Html {
                                         {icon_clock()}{"Đặt trước / Chờ thu"}
                                     </button>
                                 </div>
-                                <div class="form-grid two">
+                                <div class="form-grid">
                                     <div class="field">
                                         <label>{"Giảm giá (VNĐ)"}</label>
                                         <input class="input" type="number" inputmode="numeric" min="0" step="1000" value={(*discount_input).clone()} oninput={let discount_input = discount_input.clone(); move |e: InputEvent| discount_input.set(input_value(&e))} />
                                     </div>
-                                    <div class="field">
-                                        <label>{"Ghi chú giao / nhận"}</label>
-                                        <textarea class="textarea" rows="1" placeholder="Cắt sẵn, giao tận nơi..." value={(*order_note).clone()} oninput={let order_note = order_note.clone(); move |e: InputEvent| order_note.set(textarea_value(&e))} />
-                                    </div>
+                                </div>
+                                <div class="field" style="margin-bottom: 12px;">
+                                    <label>{"Ghi chú giao / nhận"}</label>
+                                    <textarea class="textarea" rows="2" placeholder="Cắt sẵn, giao tận nơi..." value={(*order_note).clone()} oninput={let order_note = order_note.clone(); move |e: InputEvent| order_note.set(textarea_value(&e))} />
                                 </div>
                                 <div class="summary-box">
                                     <div class="summary-row"><span>{"Tạm tính"}</span><span>{format_vnd(subtotal)}</span></div>
@@ -1288,6 +1288,7 @@ fn app() -> Html {
                                                                 </div>
                                                             </td>
                                                             <td data-label="Món đã đặt">
+                                                                <div class="cell-stack">
                                                                 <div class="item-tags">
                                                                     {
                                                                         for ord.items.iter().map(|i| html! {
@@ -1302,8 +1303,10 @@ fn app() -> Html {
                                                                         html! {}
                                                                     }
                                                                 }
+                                                                </div>
                                                             </td>
                                                             <td data-label="Ngày lên / trả">
+                                                                <div class="cell-stack">
                                                                 <div class="date-main">{format!("Lên {}", vn_date(order_day(ord)))}</div>
                                                                 <div class="item-sub">
                                                                     {return_info}
@@ -1316,6 +1319,7 @@ fn app() -> Html {
                                                                             html! {}
                                                                         }
                                                                     }
+                                                                </div>
                                                                 </div>
                                                             </td>
                                                             <td data-label="Tổng tiền" class="num"><strong>{format_vnd(ord.total)}</strong></td>
