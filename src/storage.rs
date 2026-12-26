@@ -79,3 +79,48 @@ pub fn print_page() {
         let _ = window.print();
     }
 }
+
+/// Ngày hôm nay dạng "Thứ Bảy, 26/12/2026" cho phần đầu trang.
+pub fn pretty_today_str() -> String {
+    let now = js_sys::Date::new_0();
+    let weekday = match now.get_day() {
+        0 => "Chủ Nhật",
+        1 => "Thứ Hai",
+        2 => "Thứ Ba",
+        3 => "Thứ Tư",
+        4 => "Thứ Năm",
+        5 => "Thứ Sáu",
+        _ => "Thứ Bảy",
+    };
+    format!(
+        "{weekday}, {:02}/{:02}/{:04}",
+        now.get_date(),
+        now.get_month() + 1,
+        now.get_full_year()
+    )
+}
+
+/// Hẹn giờ chạy một lần (dùng để tự ẩn thông báo). Trả về id để hủy.
+pub fn set_timeout(ms: i32, f: impl FnOnce() + 'static) -> Option<i32> {
+    let window = web_sys::window()?;
+    let cb = wasm_bindgen::closure::Closure::once_into_js(f);
+    window
+        .set_timeout_with_callback_and_timeout_and_arguments_0(cb.unchecked_ref(), ms)
+        .ok()
+}
+
+pub fn clear_timeout(id: i32) {
+    if let Some(window) = web_sys::window() {
+        window.clear_timeout_with_handle(id);
+    }
+}
+
+/// Cuộn mượt tới một phần tử theo id (ví dụ giỏ hàng trên điện thoại).
+pub fn scroll_to_id(id: &str) {
+    if let Some(el) = web_sys::window()
+        .and_then(|w| w.document())
+        .and_then(|d| d.get_element_by_id(id))
+    {
+        el.scroll_into_view();
+    }
+}
