@@ -2712,3 +2712,91 @@ body {
         color: #fff;
     }
 }
+
+/* =========================================================
+   Nền xanh nhạt + thanh bên xanh lá đậm (Dec 28)
+   ========================================================= */
+:root {
+    --page-bg: #eef5f0;
+    --sidebar-bg: #24503f;
+    --sidebar-bg-deep: #1d4334;
+}
+
+body {
+    background: var(--page-bg);
+}
+
+.top-header {
+    background: rgba(232, 242, 236, 0.92);
+    border-bottom-color: #d8e7dd;
+}
+
+.time-pill {
+    background: #ffffff;
+    border-color: #d8e7dd;
+}
+
+.sidebar {
+    background: linear-gradient(180deg, var(--sidebar-bg) 0%, var(--sidebar-bg-deep) 100%);
+    color: #e6f0ea;
+    border-right: none;
+}
+
+.sidebar-brand,
+.sidebar-footer {
+    border-color: rgba(255, 255, 255, 0.1);
+}
+
+.brand-icon {
+    background: #f3e3b5;
+    color: var(--sidebar-bg);
+}
+
+.brand-text h1,
+.user-meta strong {
+    color: #ffffff;
+}
+
+.brand-text span,
+.user-meta span {
+    color: #b3cbbe;
+}
+
+.nav-item {
+    color: #d3e3da;
+}
+
+.nav-item:hover {
+    background: rgba(255, 255, 255, 0.08);
+    color: #ffffff;
+}
+
+.nav-item.active {
+    background: rgba(255, 255, 255, 0.14);
+    color: #ffffff;
+}
+
+.nav-item.active::before {
+    background: var(--gold);
+}
+
+.user-avatar {
+    background: rgba(255, 255, 255, 0.12);
+    color: #f3e3b5;
+}
+
+@media (max-width: 720px) {
+    .bottom-nav {
+        background: rgba(36, 80, 63, 0.97);
+        border-top: none;
+    }
+
+    .bottom-item {
+        color: #c4d8cc;
+    }
+
+    .bottom-item.active {
+        color: #ffffff;
+        background: rgba(255, 255, 255, 0.14);
+    }
+}
